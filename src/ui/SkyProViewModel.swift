@@ -25,6 +25,11 @@ final class SkyProViewModel: ObservableObject {
     @Published var availableUpdateVersion: String?
     @Published var availableUpdateURL: URL?
     @Published var isCheckingUpdates = false
+    @Published var autoCheckUpdates: Bool = {
+        let ud = UserDefaults.standard
+        if ud.object(forKey: "SDAutoCheckUpdates") == nil { return true }
+        return ud.bool(forKey: "SDAutoCheckUpdates")
+    }()
 
     var onSnapshotUpdated: ((SkyProViewModel) -> Void)?
 
@@ -151,14 +156,27 @@ final class SkyProViewModel: ObservableObject {
     }
 
     private func scheduleAutoUpdateCheckIfNeeded() {
-        guard !didAutoCheckUpdates else { return }
+        guard !didAutoCheckUpdates, autoCheckUpdates else { return }
         didAutoCheckUpdates = true
         updateTask = Task { @MainActor [weak self] in
             // Wait 2.5s after launch so startup stays instantaneous
             try? await Task.sleep(nanoseconds: 2_500_000_000)
-            guard !Task.isCancelled else { return }
+            guard !Task.isCancelled, self?.autoCheckUpdates == true else { return }
             self?.checkForUpdates(userInitiated: false)
         }
+    }
+
+    func setAutoCheckUpdates(_ enabled: Bool) {
+        guard autoCheckUpdates != enabled else { return }
+        autoCheckUpdates = enabled
+        UserDefaults.standard.set(enabled, forKey: "SDAutoCheckUpdates")
+        if !enabled {
+            updateTask?.cancel()
+            updateTask = nil
+        }
+        showToast(enabled
+            ? l10n.s("已开启自动检查更新", "Auto update check enabled")
+            : l10n.s("已关闭自动检查更新", "Auto update check disabled"))
     }
 
     func checkForUpdates(userInitiated: Bool) {

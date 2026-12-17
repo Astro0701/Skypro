@@ -22,16 +22,8 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var statusMenu: NSMenu?
     private var updateMenuItem: NSMenuItem?
     private var updateSepItem: NSMenuItem?
-    private var statusInfoItem: NSMenuItem?
     private var toggleAllMenuItem: NSMenuItem?
-    private var openMenuItem: NSMenuItem?
-    private var logMenuItem: NSMenuItem?
     private var checkUpdateMenuItem: NSMenuItem?
-    private var langMenuItem: NSMenuItem?
-    private var langAutoItem: NSMenuItem?
-    private var langZhItem: NSMenuItem?
-    private var langEnItem: NSMenuItem?
-    private var uninstallMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
 
     private var mainPanel: SkyproPopoverPanel?
@@ -350,60 +342,15 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         menu.addItem(updSep)
         updateSepItem = updSep
 
-        let stItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        stItem.isEnabled = false
-        menu.addItem(stItem)
-        statusInfoItem = stItem
-
-        menu.addItem(.separator())
-
         let toggleItem = NSMenuItem(title: "", action: #selector(onToggleAllMenu), keyEquivalent: "")
         toggleItem.target = self
         menu.addItem(toggleItem)
         toggleAllMenuItem = toggleItem
 
-        menu.addItem(.separator())
-
-        let openItem = NSMenuItem(title: "", action: #selector(onShowMainWindowMenu), keyEquivalent: "")
-        openItem.target = self
-        menu.addItem(openItem)
-        openMenuItem = openItem
-
-        let logItem = NSMenuItem(title: "", action: #selector(onCopyLogMenu), keyEquivalent: "")
-        logItem.target = self
-        menu.addItem(logItem)
-        logMenuItem = logItem
-
         let chkItem = NSMenuItem(title: "", action: #selector(onCheckUpdatesMenu), keyEquivalent: "")
         chkItem.target = self
         menu.addItem(chkItem)
         checkUpdateMenuItem = chkItem
-
-        let langItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-        let langSub = NSMenu()
-        let lAuto = NSMenuItem(title: "", action: #selector(onLangAutoMenu), keyEquivalent: "")
-        lAuto.target = self
-        langSub.addItem(lAuto)
-        langAutoItem = lAuto
-
-        let lZh = NSMenuItem(title: "简体中文", action: #selector(onLangZhMenu), keyEquivalent: "")
-        lZh.target = self
-        langSub.addItem(lZh)
-        langZhItem = lZh
-
-        let lEn = NSMenuItem(title: "English", action: #selector(onLangEnMenu), keyEquivalent: "")
-        lEn.target = self
-        langSub.addItem(lEn)
-        langEnItem = lEn
-
-        langItem.submenu = langSub
-        menu.addItem(langItem)
-        langMenuItem = langItem
-
-        let uninstItem = NSMenuItem(title: "", action: #selector(onUninstallDriverMenu), keyEquivalent: "")
-        uninstItem.target = self
-        menu.addItem(uninstItem)
-        uninstallMenuItem = uninstItem
 
         menu.addItem(.separator())
 
@@ -435,28 +382,16 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
 
         if !vm.allReady {
-            statusInfoItem?.title = l.s("状态：未就绪", "Status: Setup Required")
+            toggleAllMenuItem?.title = l.s("保护开关（未就绪）", "Protection (Setup Required)")
         } else if protectionActive {
-            statusInfoItem?.title = l.s("状态：保护中", "Status: Active")
+            toggleAllMenuItem?.title = l.s("关闭保护", "Turn Off Protection")
         } else {
-            statusInfoItem?.title = l.s("状态：已暂停", "Status: Paused")
+            toggleAllMenuItem?.title = l.s("开启保护", "Turn On Protection")
         }
-
-        toggleAllMenuItem?.title = protectionActive
-            ? l.s("关闭全部保护", "Turn Off Protection")
-            : l.s("一键开启保护", "Turn On Protection")
         toggleAllMenuItem?.isEnabled = vm.allReady
         toggleAllMenuItem?.state     = protectionActive ? .on : .off
 
-        openMenuItem?.title        = l.s("打开面板", "Open Panel")
-        logMenuItem?.title         = l.s("复制日志", "Copy Logs")
         checkUpdateMenuItem?.title = l.s("检查更新…", "Check for Updates…")
-        langMenuItem?.title        = l.s("语言 / Language", "Language / 语言")
-        langAutoItem?.title        = l.systemAutoLabel
-        langAutoItem?.state        = (l.setting == .auto) ? .on : .off
-        langZhItem?.state          = (l.setting == .zh) ? .on : .off
-        langEnItem?.state          = (l.setting == .en) ? .on : .off
-        uninstallMenuItem?.title   = l.s("卸载驱动…", "Uninstall Driver…")
         quitMenuItem?.title        = l.s("退出 Skypro", "Quit Skypro")
 
         if let p = mainPanel, p.isVisible {
@@ -616,37 +551,13 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         viewModel.openUpdateDownloadPage()
     }
 
-    @objc private func onShowMainWindowMenu() {
-        showAnchoredPanel()
-    }
-
     @objc private func onToggleAllMenu() {
         guard viewModel.allReady else { showAnchoredPanel(); return }
         viewModel.toggleAllProtection()
     }
 
-    @objc private func onCopyLogMenu() {
-        viewModel.copyRecentLogs()
-    }
-
     @objc private func onCheckUpdatesMenu() {
         viewModel.checkForUpdates(userInitiated: true)
-    }
-
-    @objc private func onLangAutoMenu() {
-        L10n.shared.setLanguage(.auto)
-    }
-
-    @objc private func onLangZhMenu() {
-        L10n.shared.setLanguage(.zh)
-    }
-
-    @objc private func onLangEnMenu() {
-        L10n.shared.setLanguage(.en)
-    }
-
-    @objc private func onUninstallDriverMenu() {
-        viewModel.requestUninstallVHID()
     }
 
     @objc private func onQuitMenu() {

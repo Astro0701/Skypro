@@ -424,6 +424,14 @@ struct SkyProRootView: View {
                 }
                 .disabled(vm.isCheckingUpdates)
 
+                Button(action: { vm.setAutoCheckUpdates(!vm.autoCheckUpdates) }) {
+                    if vm.autoCheckUpdates {
+                        Label(l10n.s("自动检查更新", "Auto Check for Updates"), systemImage: "checkmark")
+                    } else {
+                        Text(l10n.s("自动检查更新", "Auto Check for Updates"))
+                    }
+                }
+
                 Divider()
                 Button(l10n.s("复制运行日志", "Copy Logs")) { vm.copyRecentLogs() }
                 Button(l10n.s("打开日志文件", "Open Log File")) { vm.openPrivateLog() }
