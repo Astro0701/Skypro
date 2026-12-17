@@ -360,11 +360,10 @@ private struct PermissionDockCardView: View {
     @ObservedObject var state: DockHelperState
     let onClose: () -> Void
 
-    @State private var appeared = false
     @State private var chipPulse = false
 
-    private let inkPrimary   = Color(red: 0.08, green: 0.11, blue: 0.18)
-    private let inkSecondary = Color(red: 0.36, green: 0.42, blue: 0.52)
+    private let inkPrimary   = Color(red: 0.06, green: 0.09, blue: 0.16)
+    private let inkSecondary = Color(red: 0.24, green: 0.30, blue: 0.40)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -383,7 +382,7 @@ private struct PermissionDockCardView: View {
                     HStack(spacing: 6) {
                         Text(state.isGrantedSuccess ? kind.successText : kind.title)
                             .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(state.isGrantedSuccess ? Color(red: 0.05, green: 0.65, blue: 0.42) : inkPrimary)
+                            .foregroundStyle(state.isGrantedSuccess ? Color(red: 0.04, green: 0.62, blue: 0.38) : inkPrimary)
 
                         if !state.isGrantedSuccess {
                             Text(state.isDragging ? "松手即可" : kind.badgeText)
@@ -392,7 +391,7 @@ private struct PermissionDockCardView: View {
                                 .padding(.vertical, 2)
                                 .background(
                                     Capsule(style: .continuous)
-                                        .fill(kind.accentColor.opacity(0.13))
+                                        .fill(kind.accentColor.opacity(0.14))
                                 )
                                 .foregroundStyle(kind.accentColor)
                         }
@@ -421,7 +420,7 @@ private struct PermissionDockCardView: View {
                         .scaleEffect(state.isDragging ? 0.96 : (state.isHovered ? 1.04 : (chipPulse ? 1.015 : 0.995)))
                         .shadow(
                             color: kind.accentColor.opacity(state.isHovered || state.isDragging ? 0.30 : 0.14),
-                            radius: state.isHovered ? 10 : 5,
+                            radius: state.isHovered ? 8 : 4,
                             x: 0,
                             y: 2
                         )
@@ -431,8 +430,8 @@ private struct PermissionDockCardView: View {
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Color(red: 0.68, green: 0.73, blue: 0.80))
+                        .font(.system(size: 16.5))
+                        .foregroundStyle(Color(red: 0.60, green: 0.66, blue: 0.74))
                 }
                 .buttonStyle(.plain)
                 .help("关闭悬浮引导")
@@ -440,41 +439,29 @@ private struct PermissionDockCardView: View {
             .padding(.leading, 10)
             .padding(.trailing, 14)
             .padding(.vertical, 10)
-            .frame(width: 556, height: 74)
+            .frame(width: 552, height: 74)
             .background(
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: state.isGrantedSuccess
-                                ? [Color.white, Color(red: 0.92, green: 0.99, blue: 0.95)]
-                                : [Color.white, Color(red: 0.94, green: 0.97, blue: 1.00)],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
+                    .fill(state.isGrantedSuccess ? Color(red: 0.94, green: 1.00, blue: 0.96) : Color.white)
                     .overlay(
                         RoundedRectangle(cornerRadius: 18, style: .continuous)
                             .strokeBorder(
-                                (state.isGrantedSuccess ? Color(red: 0.08, green: 0.72, blue: 0.48) : kind.accentColor)
-                                    .opacity(state.isDragging ? 0.90 : 0.55),
-                                lineWidth: state.isDragging ? 2.2 : 1.5
+                                state.isGrantedSuccess ? Color(red: 0.06, green: 0.70, blue: 0.44) : kind.accentColor,
+                                lineWidth: state.isDragging ? 2.5 : 2.0
                             )
                     )
             )
-            .shadow(color: Color(red: 0.06, green: 0.18, blue: 0.42).opacity(0.22), radius: 18, x: 0, y: 8)
+            .shadow(color: Color.black.opacity(0.24), radius: 12, x: 0, y: 6)
 
             if state.dockedAbove {
                 notchPointer(pointingDown: true)
             }
         }
-        .frame(width: 556, height: 84)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(width: 588, height: 112)
         .preferredColorScheme(.light)
-        .scaleEffect(appeared ? 1.0 : 0.88)
-        .opacity(appeared ? 1.0 : 0.0)
         .onAppear {
-            withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
-                appeared = true
-            }
             withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
                 chipPulse = true
             }
@@ -485,9 +472,8 @@ private struct PermissionDockCardView: View {
 
     private func notchPointer(pointingDown: Bool) -> some View {
         DockNotchTriangle(pointingDown: pointingDown)
-            .fill(state.isGrantedSuccess ? Color(red: 0.08, green: 0.72, blue: 0.48) : kind.accentColor)
+            .fill(state.isGrantedSuccess ? Color(red: 0.06, green: 0.70, blue: 0.44) : kind.accentColor)
             .frame(width: 20, height: 10)
-            .shadow(color: kind.accentColor.opacity(0.35), radius: 3, x: 0, y: 0)
     }
 }
 
@@ -497,8 +483,8 @@ private struct PermissionDockCardView: View {
 final class PermissionDockController {
     static let shared = PermissionDockController()
 
-    private let panelW: CGFloat = 556
-    private let panelH: CGFloat = 84
+    private let panelW: CGFloat = 588
+    private let panelH: CGFloat = 112
 
     private var panel: NSPanel?
     private var state = DockHelperState()
@@ -539,7 +525,7 @@ final class PermissionDockController {
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.hidesOnDeactivate = false
         p.isMovableByWindowBackground = false
-        p.alphaValue = 0.0
+        p.alphaValue = 1.0
 
         let rootView = PermissionDockCardView(kind: kind, state: state) { [weak self] in
             self?.dismiss()
@@ -589,14 +575,7 @@ final class PermissionDockController {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
                 guard let self = self, self.celebrating else { return }
-                NSAnimationContext.runAnimationGroup({ ctx in
-                    ctx.duration = 0.25
-                    self.panel?.animator().alphaValue = 0.0
-                }, completionHandler: {
-                    Task { @MainActor [weak self] in
-                        self?.dismiss()
-                    }
-                })
+                self.dismiss()
             }
         }
 
@@ -607,13 +586,8 @@ final class PermissionDockController {
         guard let panel = panel else { return }
         guard let settingsRect = findSystemSettingsWindowRect() else {
             missFrames += 1
-            if hasInitialPosition && missFrames > 15 {
-                if panel.alphaValue > 0.05 {
-                    NSAnimationContext.runAnimationGroup { ctx in
-                        ctx.duration = 0.16
-                        panel.animator().alphaValue = 0.0
-                    }
-                }
+            if hasInitialPosition && missFrames > 20 && panel.isVisible {
+                panel.orderOut(nil)
             }
             return
         }
@@ -625,18 +599,19 @@ final class PermissionDockController {
         let appKitBottomY = primaryH - (settingsRect.origin.y + settingsRect.height)
 
         var targetX = appKitX + (settingsRect.width - panelW) * 0.5
-        var targetY = appKitBottomY - panelH - 2
+        // Compensate for 14pt outer shadow margin so the white card & notch hug System Settings cleanly
+        var targetY = appKitBottomY - panelH + 14
         var isAbove = false
 
         let anchorPt = NSPoint(x: appKitX + settingsRect.width * 0.5, y: appKitBottomY + settingsRect.height * 0.5)
         let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorPt) }) ?? NSScreen.main
         if let vf = screen?.visibleFrame {
-            if targetY < vf.minY + 6 {
-                targetY = appKitBottomY + settingsRect.height + 2
+            if targetY + 14 < vf.minY + 4 {
+                targetY = appKitBottomY + settingsRect.height - 14
                 isAbove = true
             }
-            targetX = max(vf.minX + 12, min(targetX, vf.maxX - panelW - 12))
-            targetY = max(vf.minY + 6, min(targetY, vf.maxY - panelH - 6))
+            targetX = max(vf.minX, min(targetX, vf.maxX - panelW))
+            targetY = max(vf.minY - 8, min(targetY, vf.maxY - panelH + 8))
         }
 
         if state.dockedAbove != isAbove {
@@ -649,12 +624,9 @@ final class PermissionDockController {
             velX = 0
             velY = 0
             hasInitialPosition = true
+            panel.alphaValue = 1.0
             panel.setFrameOrigin(NSPoint(x: round(curX), y: round(curY)))
             panel.orderFront(nil)
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.22
-                panel.animator().alphaValue = 1.0
-            }
             return
         }
 
@@ -677,14 +649,9 @@ final class PermissionDockController {
             panel.setFrameOrigin(nextPt)
         }
 
+        panel.alphaValue = 1.0
         if !panel.isVisible {
             panel.orderFront(nil)
-        }
-        if !celebrating && panel.alphaValue < 0.99 {
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.16
-                panel.animator().alphaValue = 1.0
-            }
         }
     }
 
