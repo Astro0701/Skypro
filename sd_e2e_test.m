@@ -434,7 +434,7 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
         usleep(350000);
         // 截断日志文件中清空按钮本身的点击，确保从纯 0 开始记录全部用例
         const char *e2eLogPath = getenv("SKYDRIVER_E2E_TARGET_LOG");
-        if (!e2eLogPath || !*e2eLogPath) e2eLogPath = "/tmp/skydriver_e2e_target.log";
+        if (!e2eLogPath || !*e2eLogPath) e2eLogPath = "/tmp/skydriver_testdemo_events.log";
         FILE *fp = fopen(e2eLogPath, "w");
         if (fp) fclose(fp);
         usleep(100000);

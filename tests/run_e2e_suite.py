@@ -7,8 +7,8 @@ SkyDriver v3.3.4 Comprehensive 32-Case End-to-End Automated Test Suite
   pre-spoofed f41=0 w/ missing f87, double/right/middle clicks, drag, line/pixel/zero-delta scroll,
   ASCII, Shift-upper, nav keys, Esc, modifiers, Cmd+A, Chinese (kc=0 & kc!=0), Emoji surrogate pair.
 - Clears the target event log before each mode pass, harvests & strictly validates every line.
-- Environment overrides: SKYDRIVER_E2E_TARGET_APP (process name, default TestTarget),
-  SKYDRIVER_E2E_TARGET_LOG (target event log path, default /tmp/skydriver_e2e_target.log).
+- Environment overrides: SKYDRIVER_E2E_TARGET_APP (process name, default SkyDriverTestDemo),
+  SKYDRIVER_E2E_TARGET_LOG (target event log path, default /tmp/skydriver_testdemo_events.log).
 """
 import json
 import os
@@ -19,8 +19,8 @@ import sys
 import time
 
 SOCK_PATH = "/tmp/skydriver.sock"
-TARGET_LOG = os.environ.get("SKYDRIVER_E2E_TARGET_LOG", "/tmp/skydriver_e2e_target.log")
-TARGET_APP = os.environ.get("SKYDRIVER_E2E_TARGET_APP", "TestTarget")
+TARGET_LOG = os.environ.get("SKYDRIVER_E2E_TARGET_LOG", "/tmp/skydriver_testdemo_events.log")
+TARGET_APP = os.environ.get("SKYDRIVER_E2E_TARGET_APP", "SkyDriverTestDemo")
 SD_BIN    = "/Applications/SkyDriver.app/Contents/MacOS/SkyDriver"
 
 
