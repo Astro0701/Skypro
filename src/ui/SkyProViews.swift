@@ -224,7 +224,7 @@ struct SkyProRootView: View {
                 .buttonStyle(.plain)
                 .help("勾选屏幕录制后点此重启即可生效")
 
-                Button(action: { vm.refreshNow() }) {
+                Button(action: { vm.manualRefresh() }) {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 10.5, weight: .medium))

@@ -32,6 +32,7 @@ final class SkyProViewModel: ObservableObject {
     private var pollTimer: Timer?
     private var toastClearTask: Task<Void, Never>?
     private var pollTickCount = 0
+    private var screenRecAuthPending = false
     private var tccProbeInFlight = false
     private var autoRestartTriggered = false
     private let actionQueue = DispatchQueue(label: "com.skypro.ui.actions")
@@ -78,9 +79,17 @@ final class SkyProViewModel: ObservableObject {
         onSnapshotUpdated?(self)
 
         // macOS caches CGPreflightScreenCaptureAccess()==false for the lifetime of a running process.
-        // Periodically check via a fresh child `--check-tcc`; if granted, auto-relaunch so it activates immediately!
+        // After the user clicks Authorize Screen Recording, check every ~2.4s via `--check-tcc`
+        // and auto-relaunch the moment macOS grants it.
         pollTickCount += 1
-        if !screenRecordingReady && !autoRestartTriggered && !tccProbeInFlight && (pollTickCount % 3 == 0) {
+        if !screenRecordingReady && screenRecAuthPending && !autoRestartTriggered && !tccProbeInFlight && (pollTickCount % 4 == 0) {
+            probeFreshScreenRecordingGrant()
+        }
+    }
+
+    func manualRefresh() {
+        refreshNow()
+        if !screenRecordingReady && !autoRestartTriggered && !tccProbeInFlight {
             probeFreshScreenRecordingGrant()
         }
     }
@@ -143,9 +152,26 @@ final class SkyProViewModel: ObservableObject {
         refreshNow()
     }
 
-    // MARK: - Permissions (with ChatGPT-style System Settings Docked Drag Helper)
+    // MARK: - Permissions (with System Settings Docked Drag Helper)
+
+    private func clearStaleTCCEntryIfNeeded(service: String) {
+        guard let bid = Bundle.main.bundleIdentifier, !bid.isEmpty else { return }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+        p.arguments = ["reset", service, bid]
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        try? p.run()
+        p.waitUntilExit()
+        sdCoreLogMessage("tccutil reset \(service) \(bid) rc=\(p.terminationStatus)")
+    }
 
     func authorizeScreenRecording() {
+        screenRecAuthPending = true
+        if !screenRecordingReady {
+            // Clear any stale ad-hoc CDHash entry from older builds so dragging SkyPro.app in registers the current binary cleanly
+            clearStaleTCCEntryIfNeeded(service: "ScreenCapture")
+        }
         sdCoreRequestScreenRecordingPermission()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
@@ -154,10 +180,14 @@ final class SkyProViewModel: ObservableObject {
             self?.refreshNow()
             self?.showToast("屏幕录制权限已就绪")
         }
-        showToast("可直接从设置下方小窗把 SkyPro 拖入列表")
+        showToast("已清理旧签名缓存，请把 SkyPro 拖入上方列表并开启")
     }
 
     func authorizeAccessibility() {
+        if !accessibilityReady {
+            // Clear any stale ad-hoc CDHash entry from older builds so dragging SkyPro.app in registers the current binary cleanly
+            clearStaleTCCEntryIfNeeded(service: "Accessibility")
+        }
         sdCoreRequestAccessibilityPermission()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
@@ -166,7 +196,7 @@ final class SkyProViewModel: ObservableObject {
             self?.refreshNow()
             self?.showToast("辅助功能权限已就绪")
         }
-        showToast("可直接从设置下方小窗把 SkyPro 拖入列表")
+        showToast("已清理旧签名缓存，请把 SkyPro 拖入上方列表并开启")
     }
 
     func openDriverExtensionSettings() {

@@ -403,6 +403,10 @@ static void *captureThread(void *arg) {
     while (1) {
         @autoreleasepool {
             BOOL wantMirror = (atomic_load(&gMirrorEnabled) != 0 && atomic_load(&gPrerequisitesReady) != 0);
+            if (!wantMirror) {
+                usleep(300000);
+                continue;
+            }
             BOOL acquiredApplySlot = NO;
             if (wantMirror) {
                 int expected = 0;

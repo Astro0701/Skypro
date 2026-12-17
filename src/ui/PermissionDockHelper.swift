@@ -351,6 +351,10 @@ final class PermissionDockController {
     private var curY: CGFloat = 0
     private var velX: CGFloat = 0
     private var velY: CGFloat = 0
+    private var cachedTargetX: CGFloat = 0
+    private var cachedTargetY: CGFloat = 0
+    private var hasCachedRect = false
+    private var frameCounter = 0
     private var launchGraceFrames = 0
     private var celebrating = false
 
@@ -360,6 +364,8 @@ final class PermissionDockController {
         onGrantedCallback = onGranted
         state = DockHelperState()
         hasInitialPosition = false
+        hasCachedRect = false
+        frameCounter = 0
         velX = 0
         velY = 0
         launchGraceFrames = 120 // 2s grace while System Settings comes to front
@@ -445,40 +451,59 @@ final class PermissionDockController {
         guard let panel = panel else { return }
 
         if launchGraceFrames > 0 { launchGraceFrames -= 1 }
+        frameCounter += 1
 
         // Only stay visible while System Settings or SkyPro itself is active (never ghost over Terminal/IDE!)
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         let relevantAppActive = (frontBundle == "com.apple.systempreferences" || frontBundle == "com.skypro.app")
-        guard let settingsRect = findSystemSettingsWindowRect(), (relevantAppActive || launchGraceFrames > 0) else {
+        if !relevantAppActive && launchGraceFrames == 0 {
             if panel.isVisible {
                 panel.orderOut(nil)
             }
+            hasCachedRect = false
             return
         }
 
-        let primaryScreen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
-        let primaryH = primaryScreen?.frame.height ?? 900
-        let appKitX = settingsRect.origin.x
-        let appKitBottomY = primaryH - (settingsRect.origin.y + settingsRect.height)
-
-        var targetX = appKitX + (settingsRect.width - panelW) * 0.5
-        var targetY = appKitBottomY - panelH - 10
-        var isAbove = false
-
-        let anchorPt = NSPoint(x: appKitX + settingsRect.width * 0.5, y: appKitBottomY + settingsRect.height * 0.5)
-        let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorPt) }) ?? NSScreen.main
-        if let vf = screen?.visibleFrame {
-            if targetY < vf.minY + 8 {
-                targetY = appKitBottomY + settingsRect.height + 10
-                isAbove = true
+        // Throttle CGWindowListCopyWindowInfo IPC to 15Hz (every 4th frame) while keeping 60fps spring glide!
+        if snapImmediately || !hasCachedRect || (frameCounter % 4 == 0) {
+            guard let settingsRect = findSystemSettingsWindowRect() else {
+                hasCachedRect = false
+                if panel.isVisible {
+                    panel.orderOut(nil)
+                }
+                return
             }
-            targetX = max(vf.minX + 12, min(targetX, vf.maxX - panelW - 12))
-            targetY = max(vf.minY + 8, min(targetY, vf.maxY - panelH - 8))
+
+            let primaryScreen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
+            let primaryH = primaryScreen?.frame.height ?? 900
+            let appKitX = settingsRect.origin.x
+            let appKitBottomY = primaryH - (settingsRect.origin.y + settingsRect.height)
+
+            var tx = appKitX + (settingsRect.width - panelW) * 0.5
+            var ty = appKitBottomY - panelH - 10
+            var isAbove = false
+
+            let anchorPt = NSPoint(x: appKitX + settingsRect.width * 0.5, y: appKitBottomY + settingsRect.height * 0.5)
+            let screen = NSScreen.screens.first(where: { $0.frame.contains(anchorPt) }) ?? NSScreen.main
+            if let vf = screen?.visibleFrame {
+                if ty < vf.minY + 8 {
+                    ty = appKitBottomY + settingsRect.height + 10
+                    isAbove = true
+                }
+                tx = max(vf.minX + 12, min(tx, vf.maxX - panelW - 12))
+                ty = max(vf.minY + 8, min(ty, vf.maxY - panelH - 8))
+            }
+
+            cachedTargetX = tx
+            cachedTargetY = ty
+            hasCachedRect = true
+            if state.dockedAbove != isAbove {
+                state.dockedAbove = isAbove
+            }
         }
 
-        if state.dockedAbove != isAbove {
-            state.dockedAbove = isAbove
-        }
+        let targetX = cachedTargetX
+        let targetY = cachedTargetY
 
         if snapImmediately || !hasInitialPosition {
             curX = targetX
