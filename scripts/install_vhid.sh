@@ -22,7 +22,15 @@ PKG_NAME="Karabiner-DriverKit-VirtualHIDDevice-${PKG_VER}.pkg"
 PKG_URL="https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice/raw/main/dist/${PKG_NAME}"
 KARABINER_DAEMON="/Library/Application Support/org.pqrs/Karabiner-DriverKit-VirtualHIDDevice/Applications/Karabiner-VirtualHIDDevice-Daemon.app/Contents/MacOS/Karabiner-VirtualHIDDevice-Daemon"
 KARABINER_MGR="/Applications/.Karabiner-VirtualHIDDevice-Manager.app/Contents/MacOS/Karabiner-VirtualHIDDevice-Manager"
-PREFS_DOMAIN="/Library/Preferences/com.skypro.app"
+MANIFEST_PLIST="/Library/Preferences/com.skypro.app.plist"
+TMP_DL_DIR=""
+
+cleanup_tmp() {
+  if [[ -n "${TMP_DL_DIR:-}" && -d "${TMP_DL_DIR:-}" ]]; then
+    rm -rf "$TMP_DL_DIR"
+  fi
+}
+trap cleanup_tmp EXIT
 
 if [[ "$(id -u)" -ne 0 ]]; then
   echo "Please run with sudo: sudo $0"
@@ -34,7 +42,9 @@ new_uuid() {
 }
 
 read_pref() {
-  defaults read "$PREFS_DOMAIN" "$1" 2>/dev/null || true
+  if [[ -f "$MANIFEST_PLIST" ]]; then
+    /usr/libexec/PlistBuddy -c "Print :$1" "$MANIFEST_PLIST" 2>/dev/null || true
+  fi
 }
 
 # Clean up any previous UUID-based or legacy fixed-path installation before installing fresh UUIDs
@@ -66,11 +76,16 @@ cleanup_previous() {
     fi
   fi
   if [[ -n "$old_support" && "$old_support" == "/Library/Application Support/"* && "$old_support" != "/Library/Application Support/" ]]; then
+    pkill -f "$old_support" 2>/dev/null || true
     rm -rf "$old_support"
   fi
+  pkill -x SkyProHIDBridge 2>/dev/null || true
+  pkill -x SkyDriverHIDBridge 2>/dev/null || true
+  pkill -x Karabiner-VirtualHIDDevice-Daemon 2>/dev/null || true
   if [[ -n "$old_log" && "$old_log" == "/Library/Logs/"* && "$old_log" != "/Library/Logs/" ]]; then
     rm -rf "$old_log"
   fi
+  rm -f "$MANIFEST_PLIST" /tmp/skydriver_vhid.sock
   rm -rf "/Library/Application Support/SkyPro" "/Library/Logs/SkyPro" \
          "/Library/Application Support/SkyDriver" "/Library/Logs/SkyDriver"
 }
@@ -133,7 +148,17 @@ fi
 echo "=== [2/4] DriverKit system extension activation ==="
 if [[ "$SKIP_ACTIVATE" -eq 0 ]]; then
   echo "Requesting DriverKit system extension activation..."
-  "$KARABINER_MGR" activate || true
+  CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || true)"
+  if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" && "$CONSOLE_USER" != "loginwindow" ]]; then
+    CONSOLE_UID="$(id -u "$CONSOLE_USER" 2>/dev/null || true)"
+    if [[ -n "$CONSOLE_UID" ]]; then
+      launchctl asuser "$CONSOLE_UID" "$KARABINER_MGR" activate 2>/dev/null || "$KARABINER_MGR" activate || true
+    else
+      "$KARABINER_MGR" activate || true
+    fi
+  else
+    "$KARABINER_MGR" activate || true
+  fi
 else
   echo "--skip-activate specified; activation will be triggered from SkyPro GUI session."
 fi
@@ -216,16 +241,31 @@ EOF
 chown root:wheel "$BPLIST"
 chmod 644 "$BPLIST"
 
-# Record UUID manifest in system preferences so SkyPro.app and uninstall_vhid.sh discover it cleanly
-defaults write "$PREFS_DOMAIN" SDInstallSupportDir     -string "$SUPPORT_DIR"
-defaults write "$PREFS_DOMAIN" SDInstallLogDir         -string "$LOG_DIR"
-defaults write "$PREFS_DOMAIN" SDInstallEndpointFile   -string "$EP_FILE"
-defaults write "$PREFS_DOMAIN" SDInstallBridgeLabel    -string "$BRIDGE_LABEL"
-defaults write "$PREFS_DOMAIN" SDInstallBridgePlist    -string "$BPLIST"
-defaults write "$PREFS_DOMAIN" SDInstallKarabinerLabel -string "$KARABINER_LABEL"
-defaults write "$PREFS_DOMAIN" SDInstallKarabinerPlist -string "$KPLIST"
-chown root:wheel "${PREFS_DOMAIN}.plist"
-chmod 644 "${PREFS_DOMAIN}.plist"
+# Write UUID manifest XML plist directly (immune to cfprefsd caching across install/uninstall)
+cat > "$MANIFEST_PLIST" <<EOF
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>SDInstallSupportDir</key>
+    <string>${SUPPORT_DIR}</string>
+    <key>SDInstallLogDir</key>
+    <string>${LOG_DIR}</string>
+    <key>SDInstallEndpointFile</key>
+    <string>${EP_FILE}</string>
+    <key>SDInstallBridgeLabel</key>
+    <string>${BRIDGE_LABEL}</string>
+    <key>SDInstallBridgePlist</key>
+    <string>${BPLIST}</string>
+    <key>SDInstallKarabinerLabel</key>
+    <string>${KARABINER_LABEL}</string>
+    <key>SDInstallKarabinerPlist</key>
+    <string>${KPLIST}</string>
+</dict>
+</plist>
+EOF
+chown root:wheel "$MANIFEST_PLIST"
+chmod 644 "$MANIFEST_PLIST"
 
 launchctl bootout system "$BPLIST" 2>/dev/null || true
 launchctl bootstrap system "$BPLIST"

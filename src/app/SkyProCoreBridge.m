@@ -1,0 +1,158 @@
+// SkyProCoreBridge.m — Thin C bridge wrapping SkyPro's real-time C/Objective-C core engine for SwiftUI
+
+#import "SkyProCoreBridge.h"
+#import "sd_control_socket.h"
+#import "sd_event_tap.h"
+#import "sd_hid_relay.h"
+#import "sd_mirror.h"
+#import "sd_skylight.h"
+#import "sd_state.h"
+#import "sd_vhid_client.h"
+
+#import <ApplicationServices/ApplicationServices.h>
+#import <Cocoa/Cocoa.h>
+#include <signal.h>
+#include <string.h>
+#include <unistd.h>
+
+void sdCoreBootstrap(void) {
+    signal(SIGPIPE, SIG_IGN);
+    sdLoadPrefs();
+    sdMirrorInitMain();
+    gAsyncActionQueue = dispatch_queue_create("com.skypro.actions", DISPATCH_QUEUE_SERIAL);
+
+    NSRunningApplication *front = [[NSWorkspace sharedWorkspace] frontmostApplication];
+    if (front) {
+        atomic_store(&gFrontmostPid, front.processIdentifier);
+    }
+
+    int sr = CGPreflightScreenCaptureAccess() ? 1 : 0;
+    int ax = AXIsProcessTrusted() ? 1 : 0;
+    atomic_store(&gAXTrusted, ax);
+
+    sdVHIDProbeStatus();
+    sdVHIDRefreshRegistryIDs();
+    int vhidReady = sdVHIDIsReady();
+    BOOL allReady = (sr && ax && vhidReady);
+    sdSyncPrerequisitesState(allReady);
+
+    sdLog("SkyPro v0.0.1 (SwiftUI + ObjC/C Hybrid · Pure Kernel VHID) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
+          (int)getpid(), sr, ax, vhidReady);
+
+    sdInitSkyLight();
+    sdMirrorStartCaptureThread();
+    sdRelayStartThread();
+    sdVHIDStartStatusThread();
+    sdEventTapStartThread();
+    sdStartControlSocketThread();
+}
+
+void sdCoreShutdown(void) {
+    sdLog("SkyPro v0.0.1 terminating");
+    sdMirrorClearAllOnMain();
+    sdVHIDSendReset();
+    sdCleanupControlSocket();
+}
+
+void sdCorePollSnapshot(SkyProStatusSnapshot *outSnap) {
+    if (!outSnap) return;
+    memset(outSnap, 0, sizeof(*outSnap));
+
+    int sr = CGPreflightScreenCaptureAccess() ? 1 : 0;
+    int ax = AXIsProcessTrusted() ? 1 : 0;
+    atomic_store(&gAXTrusted, ax);
+
+    SDBridgeReply v;
+    int vOn = 0;
+    sdVHIDGetStatusSnapshot(&v, &vOn);
+    int vhidReady = (vOn && v.connected && !v.version_mismatch && v.kbd_ready && v.pointing_ready) ? 1 : 0;
+    BOOL allReady = (sr && ax && vhidReady);
+
+    int prevReady = atomic_load(&gPrerequisitesReady);
+    sdSyncPrerequisitesState(allReady);
+    if (!allReady && prevReady) {
+        sdMirrorClearAllOnMain();
+    }
+
+    outSnap->screenRecordingGranted = sr;
+    outSnap->accessibilityGranted   = ax;
+    outSnap->vhidBridgeOnline       = vOn;
+    outSnap->vhidKarabinerConnected = v.connected;
+    outSnap->vhidDriverActivated    = v.driver_activated;
+    outSnap->vhidDriverConnected    = v.driver_connected;
+    outSnap->vhidVersionMismatch    = v.version_mismatch;
+    outSnap->vhidKbdReady           = v.kbd_ready;
+    outSnap->vhidPointingReady      = v.pointing_ready;
+    outSnap->vhidReady              = vhidReady;
+    outSnap->allPrerequisitesReady  = allReady ? 1 : 0;
+
+    outSnap->mirrorEnabled          = atomic_load(&gMirrorEnabled);
+    outSnap->vhidInputEnabled       = (atomic_load(&gInputMode) == SDInputModeKarabinerVHID) ? 1 : 0;
+    outSnap->tapReady               = atomic_load(&gTapReady);
+    outSnap->mirrorWindows          = atomic_load(&gMirrorWindows);
+    outSnap->protectedWindows       = sdMirrorTrackedProtectedCount();
+    outSnap->capturedFrames         = (uint64_t)atomic_load(&gCapturedFrames);
+    outSnap->vhidRelayCount         = (uint64_t)atomic_load(&gMode2ARelayCount);
+}
+
+void sdCoreSetFrontmostPid(pid_t pid) {
+    atomic_store(&gFrontmostPid, pid);
+}
+
+void sdCoreSetMirrorEnabled(bool enabled) {
+    if (!atomic_load(&gPrerequisitesReady)) return;
+    int on = enabled ? 1 : 0;
+    atomic_store(&gMirrorEnabled, on);
+    sdSavePrefs();
+    sdLog("ui: mirror=%d", on);
+    if (!on) {
+        sdMirrorClearAllOnMain();
+    }
+}
+
+void sdCoreSetVHIDInputEnabled(bool enabled) {
+    if (!atomic_load(&gPrerequisitesReady)) return;
+    sdSetInputMode(enabled ? SDInputModeKarabinerVHID : SDInputModeOff);
+}
+
+void sdCoreForceLockAndClearMirrors(void) {
+    sdSyncPrerequisitesState(NO);
+    sdMirrorClearAllOnMain();
+}
+
+void sdCoreProbeVHIDNow(void) {
+    sdVHIDProbeStatus();
+    sdVHIDRefreshRegistryIDs();
+}
+
+void sdCoreRequestScreenRecordingPermission(void) {
+    if (!CGPreflightScreenCaptureAccess()) {
+        (void)CGRequestScreenCaptureAccess();
+    }
+}
+
+void sdCoreRequestAccessibilityPermission(void) {
+    NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
+    (void)AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
+}
+
+int sdCoreTakeScreenshotToPath(const char *path) {
+    if (!path || !path[0]) return -1;
+    @autoreleasepool {
+        NSString *nsPath = [NSString stringWithUTF8String:path];
+        return sdTakeScreenshotToPath(nsPath);
+    }
+}
+
+const char *sdCoreControlSocketPath(void) {
+    return sdControlSocketPath();
+}
+
+const char *sdCoreLogFilePath(void) {
+    return sdLogFilePath();
+}
+
+void sdCoreLogMessage(const char *msg) {
+    if (!msg) return;
+    sdLog("%s", msg);
+}

@@ -16,10 +16,12 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 
 KARABINER_MGR="/Applications/.Karabiner-VirtualHIDDevice-Manager.app/Contents/MacOS/Karabiner-VirtualHIDDevice-Manager"
-PREFS_DOMAIN="/Library/Preferences/com.skypro.app"
+MANIFEST_PLIST="/Library/Preferences/com.skypro.app.plist"
 
 read_pref() {
-  defaults read "$PREFS_DOMAIN" "$1" 2>/dev/null || true
+  if [[ -f "$MANIFEST_PLIST" ]]; then
+    /usr/libexec/PlistBuddy -c "Print :$1" "$MANIFEST_PLIST" 2>/dev/null || true
+  fi
 }
 
 echo "=== [1/4] Deactivating Karabiner DriverKit system extension ==="
@@ -75,12 +77,13 @@ for ep in \
 done
 
 if [[ -n "$UUID_SUPPORT" && "$UUID_SUPPORT" == "/Library/Application Support/"* && "$UUID_SUPPORT" != "/Library/Application Support/" ]]; then
+  pkill -f "$UUID_SUPPORT" 2>/dev/null || true
   rm -rf "$UUID_SUPPORT"
 fi
 if [[ -n "$UUID_LOG" && "$UUID_LOG" == "/Library/Logs/"* && "$UUID_LOG" != "/Library/Logs/" ]]; then
   rm -rf "$UUID_LOG"
 fi
-rm -f "${PREFS_DOMAIN}.plist"
+rm -f "$MANIFEST_PLIST"
 rm -f /tmp/skydriver_vhid.sock /tmp/skydriver_hidbridge*.log /tmp/karabiner_vhid_daemon*.log
 rm -rf "/Library/Application Support/SkyPro" "/Library/Logs/SkyPro"
 rm -rf "/Library/Application Support/SkyDriver" "/Library/Logs/SkyDriver"

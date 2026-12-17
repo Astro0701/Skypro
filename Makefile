@@ -18,4 +18,4 @@ e2e:
 	python3 tests/run_e2e_suite.py
 
 clean:
-	rm -rf SkyPro.app SkyDriver.app SkyProHIDBridge SkyDriverHIDBridge $(TEST_BIN)
+	rm -rf .build SkyPro.app SkyDriver.app SkyProHIDBridge SkyDriverHIDBridge $(TEST_BIN)

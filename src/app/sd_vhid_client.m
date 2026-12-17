@@ -65,25 +65,18 @@ static int resolveBridgeSocketPath(char *out, size_t cap) {
         return 0;
     }
 
-    // Read UUID endpoint file path written at install time to /Library/Preferences/com.skypro.app.plist
+    // Read UUID endpoint file path directly from /Library/Preferences/com.skypro.app.plist
+    // (direct file read avoids cfprefsd caching stale paths across install/uninstall cycles)
     char epFile[512] = {0};
-    CFPreferencesAppSynchronize(CFSTR("com.skypro.app"));
-    CFPropertyListRef epRef = CFPreferencesCopyValue(
-        CFSTR("SDInstallEndpointFile"),
-        CFSTR("com.skypro.app"),
-        kCFPreferencesAnyUser,
-        kCFPreferencesCurrentHost);
-    if (!epRef) {
-        epRef = CFPreferencesCopyAppValue(CFSTR("SDInstallEndpointFile"), CFSTR("com.skypro.app"));
-    }
-    if (epRef) {
-        if (CFGetTypeID(epRef) == CFStringGetTypeID()) {
-            NSString *s = (__bridge NSString *)epRef;
+    @autoreleasepool {
+        NSDictionary *manifest = [NSDictionary dictionaryWithContentsOfFile:@"/Library/Preferences/com.skypro.app.plist"];
+        id epVal = manifest[@"SDInstallEndpointFile"];
+        if ([epVal isKindOfClass:[NSString class]]) {
+            NSString *s = (NSString *)epVal;
             if (s.length > 1 && [s hasPrefix:@"/"]) {
                 snprintf(epFile, sizeof(epFile), "%s", s.UTF8String);
             }
         }
-        CFRelease(epRef);
     }
     if (epFile[0] == '\0') return -1;
 

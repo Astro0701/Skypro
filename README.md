@@ -34,7 +34,8 @@
   - Bridge socket: `/tmp/.<uuidv4>.sock` (`0600`, per-start)
   - App logs: `~/Library/Logs/<uuid>/<uuid>.log` (`0700` / `0600`)
   - System support, LaunchDaemons & daemon logs: randomized UUIDs at install time
-- **One-Click Install & Complete Uninstall** — Built-in GUI and CLI (`scripts/install_vhid.sh` / `scripts/uninstall_vhid.sh`) cleanly deactivate the DriverKit extension and remove all UUID daemons, files, and receipts.
+- **Architecture**: **Swift (SwiftUI) + Objective-C/C Hybrid** — Native macOS SwiftUI frontend with System Settings docked drag-to-grant permission helper, paired with a zero-overhead `-O3` Objective-C/C real-time engine.
+- **Offline Driver Bundled** — Ships with Apple-notarized `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg` pre-bundled inside `SkyPro.app/Contents/Resources/` for zero-network one-click install & complete uninstall.
 - **Triple Anti-Stick Safety** — Physical click or `Esc` resets virtual HID immediately; idle watchdog auto-releases stuck buttons (1.5s) & keys (3.0s); clean reset on exit.
 
 ---
@@ -85,8 +86,9 @@ make e2e          # 32-case live E2E suite (requires https://github.com/tu95/sky
 
 ## Roadmap
 
-- [ ] **SwiftUI + ObjC/C Hybrid UI** — Keep the low-level C/Objective-C real-time engine untouched while upgrading the macOS UI layer to native SwiftUI.
-- [ ] **First-Party DriverKit `.dext` (or Offline Bundled Driver)** — Bundle the notarized Virtual HID driver offline in the app package first, with a path to an independent self-signed SkyPro DriverKit `.dext` once Apple `com.apple.developer.driverkit.family.hid.virtual.device` entitlement is approved.
+- [x] **SwiftUI + ObjC/C Hybrid Architecture** — Native SwiftUI frontend + zero-overhead C/Objective-C real-time engine.
+- [x] **Offline Bundled Notarized Driver** — Pre-bundled `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg` for zero-network one-click install & uninstall.
+- [ ] **First-Party DriverKit `.dext`** — Independent self-signed SkyPro DriverKit virtual HID extension once Apple `com.apple.developer.driverkit.family.hid.virtual.device` entitlement is approved.
 
 ---
 

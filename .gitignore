@@ -1,5 +1,6 @@
 SkyPro.app/
 SkyDriver.app/
+.build/
 *.png
 !docs/assets/*.png
 *.jpg

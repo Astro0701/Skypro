@@ -34,7 +34,8 @@
   - Bridge Socket：`/tmp/.<uuidv4>.sock`（`0600`，每次启动随机生成，退出销毁）
   - 应用日志：`~/Library/Logs/<uuid>/<uuid>.log`（`0700` / `0600`）
   - 系统支持目录、LaunchDaemon 与守护进程日志：安装期全 UUID 随机化
-- **一键安装 & 完整卸载**：内置界面与脚本（`scripts/install_vhid.sh` / `scripts/uninstall_vhid.sh`）一键停用 DriverKit 扩展并彻底清除全部 UUID 残留。
+- **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 毛玻璃面板 + 紧贴系统设置边框的「拖拽即授权」悬浮引导小窗，底层保持零开销 `-O3` C/OC 实时引擎。
+- **离线内置公证驱动 & 一键卸载**：`SkyPro.app/Contents/Resources/` 直接内置 Apple 公证 `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg`，全程免联网一键安装与零残留卸载。
 - **三重防卡键保护**：物理点击或按 `Esc` 立即复位；按键/鼠标空闲自动释放（1.5s / 3.0s）；退出同步硬件复位。
 
 ---
@@ -85,8 +86,9 @@ make e2e          # 32 项实机端到端测试（需先启动 https://github.co
 
 ## 后续规划
 
-- [ ] **Swift (SwiftUI) + OC/C 混编架构**：保留零开销 C/OC 底层核心引擎，将界面层升级为原生 SwiftUI。
-- [ ] **驱动自包含与自研 `.dext` 路线**：优先支持离线内置驱动包一键安装，获批 Apple `com.apple.developer.driverkit.family.hid.virtual.device` 权限后切换为独立自研 SkyPro DriverKit 内核扩展。
+- [x] **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 界面 + 零开销 C/OC 底层核心引擎。
+- [x] **驱动离线内置打包**：`SkyPro.app` 直接内置公证版 `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg`，免联网一键安装与卸载。
+- [ ] **独立自研 SkyPro DriverKit `.dext`**：获批 Apple `com.apple.developer.driverkit.family.hid.virtual.device` 权限后切换为完全自研内核扩展。
 
 ---
 

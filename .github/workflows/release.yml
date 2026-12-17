@@ -26,7 +26,14 @@ jobs:
           ref: ${{ inputs.tag || github.ref }}
 
       - name: Show runner info
-        run: uname -a && xcodebuild -version && clang --version | head -1
+        run: uname -a && xcodebuild -version && clang --version | head -1 && swiftc --version | head -1
+
+      - name: Fetch notarized Karabiner DriverKit pkg for offline bundling
+        run: |
+          mkdir -p resources
+          PKG="resources/Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg"
+          curl -fL --retry 3 "https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice/raw/main/dist/Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg" -o "$PKG"
+          pkgutil --check-signature "$PKG"
 
       - name: Build
         env:
