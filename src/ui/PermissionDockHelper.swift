@@ -546,6 +546,9 @@ final class PermissionDockController {
         }
         let host = NSHostingView(rootView: rootView)
         host.frame = NSRect(x: 0, y: 0, width: panelW, height: panelH)
+        if #available(macOS 13.3, *) {
+            host.safeAreaRegions = []
+        }
         p.contentView = host
         panel = p
 

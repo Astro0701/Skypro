@@ -13,7 +13,8 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
     private var vhidMenuItem: NSMenuItem?
 
     private var mainWindow: NSWindow?
-    private var hostingController: NSHostingController<SkyProRootView>?
+    private var hostingView: NSHostingView<SkyProRootView>?
+    private var lastWindowReadyState: Bool?
     private var previewWindow: NSWindow?
     private var previewImageView: NSImageView?
     private var workspaceObserver: NSObjectProtocol?
@@ -202,14 +203,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
         mirrorMenuItem?.state     = (vm.allReady && vm.mirrorEnabled) ? .on : .off
         vhidMenuItem?.state       = (vm.allReady && vm.vhidInputEnabled) ? .on : .off
 
-        if let w = mainWindow, let host = hostingController {
-            host.view.layoutSubtreeIfNeeded()
-            let targetH = max(240, ceil(host.view.fittingSize.height))
-            if abs(w.contentLayoutRect.height - targetH) > 2 {
-                let topY = w.frame.maxY
-                let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: 368, height: targetH)
-                w.setFrame(nextFrame, display: true, animate: true)
-            }
+        if let w = mainWindow, lastWindowReadyState != vm.allReady {
+            lastWindowReadyState = vm.allReady
+            let targetH: CGFloat = vm.allReady ? 302 : 344
+            let topY = w.frame.maxY
+            let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: 368, height: targetH)
+            w.setFrame(nextFrame, display: true, animate: true)
         }
     }
 
@@ -217,11 +216,8 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMainWindow() {
         if mainWindow == nil {
-            let hc = NSHostingController(rootView: SkyProRootView(vm: viewModel))
-            hc.sizingOptions = .preferredContentSize
-            hostingController = hc
-            hc.view.layoutSubtreeIfNeeded()
-            let initH = max(240, ceil(hc.view.fittingSize.height))
+            let initH: CGFloat = viewModel.allReady ? 302 : 344
+            lastWindowReadyState = viewModel.allReady
 
             let w = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 368, height: initH),
@@ -236,7 +232,15 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
             w.isReleasedWhenClosed = false
             w.appearance = NSAppearance(named: .aqua)
             w.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.976, blue: 0.992, alpha: 1.0)
-            w.contentViewController = hc
+
+            let host = NSHostingView(rootView: SkyProRootView(vm: viewModel))
+            host.frame = NSRect(x: 0, y: 0, width: 368, height: initH)
+            host.autoresizingMask = [.width, .height]
+            if #available(macOS 13.3, *) {
+                host.safeAreaRegions = []
+            }
+            w.contentView = host
+            hostingView = host
 
             let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
             w.setFrameOrigin(NSPoint(x: vf.maxX - 368 - 18, y: vf.maxY - initH - 18))

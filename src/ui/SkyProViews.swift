@@ -90,11 +90,10 @@ struct SkyProRootView: View {
 
             footerBar
         }
-        .padding(.top, 30)
+        .padding(.top, 26)
         .padding(.horizontal, 16)
         .padding(.bottom, 14)
-        .frame(width: 368)
-        .fixedSize(horizontal: false, vertical: true)
+        .frame(width: 368, height: vm.allReady ? 302 : 344, alignment: .top)
         .background(
             LinearGradient(
                 colors: [SkyTheme.canvasTop, SkyTheme.canvasBottom],
@@ -103,7 +102,7 @@ struct SkyProRootView: View {
             )
         )
         .preferredColorScheme(.light)
-        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.allReady)
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.allReady)
     }
 
     // MARK: - Header
