@@ -40,7 +40,17 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var lastPanelReadyState: Bool?
     private var workspaceObserver: NSObjectProtocol?
     private var statusWinMoveObserver: NSObjectProtocol?
+    private var screenChangeObserver: NSObjectProtocol?
     private var outsideClickMonitor: Any?
+    private var lastPanelShownTime: TimeInterval = 0
+    private var lastPanelHiddenTime: TimeInterval = 0
+
+    // Menu bar icon assets: monochrome hollow outline (idle) + pre-rendered green-filled pulse frames (active)
+    private var idleMenuBarIcon: NSImage?
+    private var activeGreenPulseFrames: [NSImage] = []
+    private var iconPulseTimer: Timer?
+    private var iconPulseIndex: Int = 0
+    private var isIconPulsing: Bool = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sdCoreBootstrap()
@@ -74,8 +84,21 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             self.reanchorPanel(animate: false)
         }
 
+        setupMainAppMenu()
         setupStatusItem()
         viewModel.start()
+
+        screenChangeObserver = NotificationCenter.default.addObserver(
+            forName: NSApplication.didChangeScreenParametersNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                if self?.mainPanel?.isVisible == true {
+                    self?.reanchorPanel(animate: false)
+                }
+            }
+        }
 
         // macOS places NSStatusItem windows asynchronously after launch; show immediately
         // near top-right and snap cleanly under the status icon as soon as its frame settles.
@@ -92,11 +115,21 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showAnchoredPanel()
+        // Clicking the Dock icon behaves just like clicking the status bar icon:
+        // opens anchored right beneath the status bar icon (or toggles closed if already open).
+        let now = ProcessInfo.processInfo.systemUptime
+        if let p = mainPanel, p.isVisible {
+            if (now - lastPanelShownTime) > 0.35 {
+                hideAnchoredPanel()
+            }
+        } else if (now - lastPanelHiddenTime) > 0.35 {
+            showAnchoredPanel()
+        }
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        stopIconPulse()
         removeOutsideClickMonitor()
         if let obs = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
@@ -105,6 +138,10 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         if let obs = statusWinMoveObserver {
             NotificationCenter.default.removeObserver(obs)
             statusWinMoveObserver = nil
+        }
+        if let obs = screenChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            screenChangeObserver = nil
         }
         viewModel.stop()
         sdCoreShutdown()
@@ -148,10 +185,34 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
     }
 
-    // MARK: - Menu Bar Icon & Menu
+    // MARK: - App Menu (for Dock / Cmd+Q / Cmd+W)
 
-    private func makePilotMenuBarIcon() -> NSImage {
-        let img = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { dstRect in
+    private func setupMainAppMenu() {
+        let mainMenu = NSMenu()
+        let appMenuItem = NSMenuItem()
+        mainMenu.addItem(appMenuItem)
+
+        let appMenu = NSMenu(title: "Skypro")
+        let hideItem = NSMenuItem(title: "Hide Panel", action: #selector(onHidePanelShortcut), keyEquivalent: "w")
+        hideItem.target = self
+        appMenu.addItem(hideItem)
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit Skypro", action: #selector(onQuitMenu), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    @objc private func onHidePanelShortcut() {
+        hideAnchoredPanel()
+    }
+
+    // MARK: - Menu Bar Icon (Hollow Monochrome Idle + Solid Green Blinking Active)
+
+    private func drawPilotPlaneIcon(filledGreenIntensity: CGFloat?) -> NSImage {
+        let img = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { dstRect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             let rect = dstRect.insetBy(dx: 0.5, dy: 0.5)
             let w = rect.width
@@ -165,13 +226,61 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.saveGState()
             ctx.setAllowsAntialiasing(true)
             ctx.setShouldAntialias(true)
-            ctx.setStrokeColor(NSColor.black.cgColor)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
 
-            let lw = w * 0.048 * 1.25
+            let lw = w * 0.048 * 1.22
             let thin = lw * 0.82
 
+            if let intensity = filledGreenIntensity {
+                // Active state: filled bright emerald-green body pulsing smoothly between vivid & soft green
+                let fillGreen = NSColor(
+                    calibratedRed:   0.05 + 0.13 * intensity,
+                    green:           0.62 + 0.34 * intensity,
+                    blue:            0.30 + 0.22 * intensity,
+                    alpha:           0.20 + 0.80 * intensity
+                ).cgColor
+                let strokeGreen = NSColor(
+                    calibratedRed:   0.02 + 0.04 * intensity,
+                    green:           0.46 + 0.28 * intensity,
+                    blue:            0.22 + 0.14 * intensity,
+                    alpha:           0.58 + 0.42 * intensity
+                ).cgColor
+
+                // 1) Filled fuselage interior
+                ctx.setFillColor(fillGreen)
+                ctx.beginPath()
+                ctx.move(to: pt(0.60, 0.50))
+                ctx.addLine(to: pt(0.74, 0.49))
+                ctx.addCurve(to: pt(0.75, 0.30), control1: pt(0.845, 0.475), control2: pt(0.845, 0.315))
+                ctx.addCurve(to: pt(0.16, 0.37), control1: pt(0.55, 0.285), control2: pt(0.32, 0.31))
+                ctx.addLine(to: pt(0.10, 0.55))
+                ctx.addQuadCurve(to: pt(0.20, 0.56), control: pt(0.125, 0.615))
+                ctx.addLine(to: pt(0.27, 0.46))
+                ctx.addLine(to: pt(0.37, 0.47))
+                ctx.closePath()
+                ctx.fillPath()
+
+                // 2) Filled lower wing interior
+                ctx.beginPath()
+                ctx.move(to: pt(0.56, 0.30))
+                ctx.addLine(to: pt(0.41, 0.16))
+                ctx.addQuadCurve(to: pt(0.35, 0.21), control: pt(0.34, 0.16))
+                ctx.addLine(to: pt(0.42, 0.31))
+                ctx.closePath()
+                ctx.fillPath()
+
+                // 3) Filled pilot head
+                ctx.beginPath()
+                ctx.addArc(center: pt(0.49, 0.675), radius: w * 0.074, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.fillPath()
+
+                ctx.setStrokeColor(strokeGreen)
+            } else {
+                ctx.setStrokeColor(NSColor.black.cgColor)
+            }
+
+            // Crisp outer line-art strokes (fuselage, wing, propeller, pilot, scarf)
             ctx.setLineWidth(lw)
             ctx.beginPath()
             ctx.move(to: pt(0.60, 0.50))
@@ -220,13 +329,51 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.restoreGState()
             return true
         }
-        img.isTemplate = true
+        img.isTemplate = (filledGreenIntensity == nil)
         return img
     }
 
+    private func prepareMenuBarIcons() {
+        idleMenuBarIcon = drawPilotPlaneIcon(filledGreenIntensity: nil)
+        // Pre-render 6-frame smooth breathing/blinking green cycle once (zero per-tick CG drawing!)
+        let levels: [CGFloat] = [1.0, 0.72, 0.35, 0.12, 0.35, 0.72]
+        activeGreenPulseFrames = levels.map { drawPilotPlaneIcon(filledGreenIntensity: $0) }
+    }
+
+    private func updateMenuBarIconState(active: Bool) {
+        if active {
+            guard !isIconPulsing else { return }
+            isIconPulsing = true
+            iconPulseIndex = 0
+            if let first = activeGreenPulseFrames.first {
+                statusItem?.button?.image = first
+            }
+            iconPulseTimer?.invalidate()
+            let t = Timer.scheduledTimer(withTimeInterval: 0.26, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self = self, self.isIconPulsing, !self.activeGreenPulseFrames.isEmpty else { return }
+                    self.iconPulseIndex = (self.iconPulseIndex + 1) % self.activeGreenPulseFrames.count
+                    self.statusItem?.button?.image = self.activeGreenPulseFrames[self.iconPulseIndex]
+                }
+            }
+            t.tolerance = 0.06
+            iconPulseTimer = t
+        } else {
+            stopIconPulse()
+            statusItem?.button?.image = idleMenuBarIcon
+        }
+    }
+
+    private func stopIconPulse() {
+        isIconPulsing = false
+        iconPulseTimer?.invalidate()
+        iconPulseTimer = nil
+    }
+
     private func setupStatusItem() {
+        prepareMenuBarIcons()
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
-        item.button?.image = makePilotMenuBarIcon()
+        item.button?.image = idleMenuBarIcon
         item.button?.target = self
         item.button?.action = #selector(onStatusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -319,7 +466,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func syncMenuAndWindow(_ vm: SkyProViewModel) {
         let l = L10n.shared
 
-        statusItem?.button?.toolTip = l.s("Skypro（左键打开面板 · 右键菜单）", "Skypro (Left-click panel · Right-click menu)")
+        let protectionActive = vm.allReady && (vm.mirrorEnabled || vm.vhidInputEnabled)
+        updateMenuBarIconState(active: protectionActive)
+
+        statusItem?.button?.toolTip = protectionActive
+            ? l.s("Skypro 运行保护中（左键展开 · 右键菜单）", "Skypro Active (Left-click panel · Right-click menu)")
+            : l.s("Skypro（左键打开面板 · 右键菜单）", "Skypro (Left-click panel · Right-click menu)")
 
         if let newVer = vm.availableUpdateVersion {
             updateMenuItem?.title = l.s("发现新版本 v\(newVer) — 前往下载…", "Update Available v\(newVer) — Download…")
@@ -426,8 +578,16 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                                 btnScreen.maxX <= fullFrame.maxX + 4
 
             if inMenuBarBand {
+                // Align cleanly under the status icon (like macOS Wi-Fi button):
+                // center under icon by default, and shift smoothly left/right if near either screen edge
+                // so the entire panel is ALWAYS 100% visible on screen.
                 var x = btnScreen.midX - w * 0.5
-                x = max(vf.minX + edgeMargin, min(x, vf.maxX - w - edgeMargin))
+                if x + w > vf.maxX - edgeMargin {
+                    x = vf.maxX - w - edgeMargin
+                }
+                if x < vf.minX + edgeMargin {
+                    x = vf.minX + edgeMargin
+                }
                 let topAnchor = min(btnScreen.minY, vf.maxY) - barGap
                 let y = max(vf.minY + edgeMargin, topAnchor - h)
                 return NSRect(x: round(x), y: round(y), width: w, height: h)
@@ -459,6 +619,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     private func showAnchoredPanel() {
         let p = ensurePanel()
+        lastPanelShownTime = ProcessInfo.processInfo.systemUptime
         viewModel.setWindowVisible(true)
         viewModel.refreshNow(forceNotify: true)
         reanchorPanel(animate: false)
@@ -469,6 +630,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     private func hideAnchoredPanel() {
         removeOutsideClickMonitor()
+        lastPanelHiddenTime = ProcessInfo.processInfo.systemUptime
         mainPanel?.orderOut(nil)
         viewModel.setWindowVisible(false)
     }
