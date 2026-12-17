@@ -2,6 +2,18 @@ import AppKit
 import CoreGraphics
 import SwiftUI
 
+// Borderless NSPanel anchored directly under the macOS menu bar status icon
+private final class SkyproPopoverPanel: NSPanel {
+    var onEscape: (() -> Void)?
+
+    override var canBecomeKey: Bool { true }
+    override var canBecomeMain: Bool { false }
+
+    override func cancelOperation(_ sender: Any?) {
+        onEscape?()
+    }
+}
+
 @MainActor
 final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let viewModel = SkyProViewModel()
@@ -23,10 +35,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var uninstallMenuItem: NSMenuItem?
     private var quitMenuItem: NSMenuItem?
 
-    private var mainWindow: NSWindow?
+    private var mainPanel: SkyproPopoverPanel?
     private var hostingView: NSHostingView<SkyProRootView>?
-    private var lastWindowReadyState: Bool?
+    private var lastPanelReadyState: Bool?
     private var workspaceObserver: NSObjectProtocol?
+    private var statusWinMoveObserver: NSObjectProtocol?
+    private var outsideClickMonitor: Any?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sdCoreBootstrap()
@@ -57,30 +71,80 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         L10n.shared.onChanged = { [weak self] in
             guard let self = self else { return }
             self.syncMenuAndWindow(self.viewModel)
+            self.reanchorPanel(animate: false)
         }
 
         setupStatusItem()
         viewModel.start()
-        showMainWindow()
+
+        // macOS places NSStatusItem windows asynchronously after launch; show immediately
+        // near top-right and snap cleanly under the status icon as soon as its frame settles.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { [weak self] in
+            self?.showAnchoredPanel()
+            self?.observeStatusItemWindow()
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) { [weak self] in
+            self?.observeStatusItemWindow()
+            if self?.mainPanel?.isVisible == true {
+                self?.reanchorPanel(animate: false)
+            }
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showMainWindow()
+        showAnchoredPanel()
         return true
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        removeOutsideClickMonitor()
         if let obs = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
             workspaceObserver = nil
+        }
+        if let obs = statusWinMoveObserver {
+            NotificationCenter.default.removeObserver(obs)
+            statusWinMoveObserver = nil
         }
         viewModel.stop()
         sdCoreShutdown()
     }
 
-    func windowWillClose(_ notification: Notification) {
-        if (notification.object as? NSWindow) === mainWindow {
-            viewModel.setWindowVisible(false)
+    private func observeStatusItemWindow() {
+        guard statusWinMoveObserver == nil, let btnWin = statusItem?.button?.window else { return }
+        statusWinMoveObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didMoveNotification,
+            object: btnWin,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, self.mainPanel?.isVisible == true else { return }
+                self.reanchorPanel(animate: false)
+            }
+        }
+    }
+
+    private func installOutsideClickMonitor() {
+        removeOutsideClickMonitor()
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            Task { @MainActor in
+                guard let self = self, let p = self.mainPanel, p.isVisible else { return }
+                guard self.viewModel.allReady && !self.viewModel.isDriverBusy else { return }
+                let mouseLoc = NSEvent.mouseLocation
+                if p.frame.contains(mouseLoc) { return }
+                if let btn = self.statusItem?.button, let bw = btn.window {
+                    let btnScreen = bw.convertToScreen(btn.convert(btn.bounds, to: nil))
+                    if btnScreen.insetBy(dx: -4, dy: -4).contains(mouseLoc) { return }
+                }
+                self.hideAnchoredPanel()
+            }
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let mon = outsideClickMonitor {
+            NSEvent.removeMonitor(mon)
+            outsideClickMonitor = nil
         }
     }
 
@@ -285,55 +349,128 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         uninstallMenuItem?.title   = l.s("一键卸载内核驱动…", "Uninstall Kernel Driver…")
         quitMenuItem?.title        = l.s("退出 Skypro", "Quit Skypro")
 
-        if let w = mainWindow, lastWindowReadyState != vm.allReady {
-            lastWindowReadyState = vm.allReady
-            let targetH = vm.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight
-            let topY = w.frame.maxY
-            let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: SkyProWindowMetrics.width, height: targetH)
-            w.setFrame(nextFrame, display: true, animate: true)
+        if let p = mainPanel, p.isVisible {
+            let stateChanged = (lastPanelReadyState != vm.allReady)
+            lastPanelReadyState = vm.allReady
+            DispatchQueue.main.async { [weak self] in
+                self?.reanchorPanel(animate: stateChanged)
+            }
+        } else {
+            lastPanelReadyState = vm.allReady
         }
     }
 
-    // MARK: - Main Window Hosting SwiftUI
+    // MARK: - Status-Bar Anchored Panel
 
-    private func showMainWindow() {
-        if mainWindow == nil {
-            let initH = viewModel.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight
-            lastWindowReadyState = viewModel.allReady
+    private func ensurePanel() -> SkyproPopoverPanel {
+        if let p = mainPanel {
+            return p
+        }
+        lastPanelReadyState = viewModel.allReady
 
-            let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: initH),
-                styleMask: [.titled, .closable, .fullSizeContentView],
-                backing: .buffered,
-                defer: false
-            )
-            w.title = "Skypro"
-            w.titlebarAppearsTransparent = true
-            w.titleVisibility = .hidden
-            w.isMovableByWindowBackground = true
-            w.isReleasedWhenClosed = false
-            w.delegate = self
-            w.appearance = NSAppearance(named: .aqua)
-            w.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.976, blue: 0.992, alpha: 1.0)
-
-            let host = NSHostingView(rootView: SkyProRootView(vm: viewModel))
-            host.frame = NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: initH)
-            host.autoresizingMask = [.width, .height]
-            if #available(macOS 13.3, *) {
-                host.safeAreaRegions = []
-            }
-            w.contentView = host
-            hostingView = host
-
-            let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
-            w.setFrameOrigin(NSPoint(x: vf.maxX - SkyProWindowMetrics.width - 18, y: vf.maxY - initH - 18))
-            mainWindow = w
+        let p = SkyproPopoverPanel(
+            contentRect: NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: 260),
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        p.isOpaque = false
+        p.backgroundColor = .clear
+        p.hasShadow = true
+        p.level = .statusBar
+        p.isReleasedWhenClosed = false
+        p.hidesOnDeactivate = false
+        p.isMovableByWindowBackground = false
+        p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient]
+        p.appearance = NSAppearance(named: .aqua)
+        p.delegate = self
+        p.onEscape = { [weak self] in
+            self?.hideAnchoredPanel()
         }
 
+        let host = NSHostingView(rootView: SkyProRootView(vm: viewModel))
+        if #available(macOS 13.3, *) {
+            host.safeAreaRegions = []
+        }
+        host.layoutSubtreeIfNeeded()
+        let fit = host.fittingSize
+        let h = max(180, ceil(fit.height))
+        host.frame = NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: h)
+        host.autoresizingMask = [.width, .height]
+        p.contentView = host
+        hostingView = host
+        mainPanel = p
+        return p
+    }
+
+    private func computeAnchoredFrame(forWidth w: CGFloat, height h: CGFloat) -> NSRect {
+        let edgeMargin: CGFloat = 10
+        let barGap: CGFloat = 6
+
+        if let btn = statusItem?.button, let btnWin = btn.window {
+            let btnRectInWin = btn.convert(btn.bounds, to: nil)
+            let btnScreen = btnWin.convertToScreen(btnRectInWin)
+            let screen = btnWin.screen
+                ?? NSScreen.screens.first(where: { $0.frame.contains(NSPoint(x: btnScreen.midX, y: btnScreen.midY)) })
+                ?? NSScreen.main
+                ?? NSScreen.screens.first
+            let vf = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
+            let fullFrame = screen?.frame ?? vf
+
+            // Guard against uninitialized (0, 0) status-item frame before macOS finishes menu bar layout
+            let inMenuBarBand = btnScreen.width >= 8 &&
+                                btnScreen.height >= 8 &&
+                                btnScreen.maxY >= vf.maxY - 4 &&
+                                btnScreen.minY >= vf.maxY - 64 &&
+                                btnScreen.minX >= fullFrame.minX &&
+                                btnScreen.maxX <= fullFrame.maxX + 4
+
+            if inMenuBarBand {
+                var x = btnScreen.midX - w * 0.5
+                x = max(vf.minX + edgeMargin, min(x, vf.maxX - w - edgeMargin))
+                let topAnchor = min(btnScreen.minY, vf.maxY) - barGap
+                let y = max(vf.minY + edgeMargin, topAnchor - h)
+                return NSRect(x: round(x), y: round(y), width: w, height: h)
+            }
+        }
+
+        // Clean top-right menu-bar fallback before statusItem window finishes initial placement
+        let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
+        return NSRect(
+            x: round(vf.maxX - w - edgeMargin),
+            y: round(vf.maxY - h - barGap),
+            width: w,
+            height: h
+        )
+    }
+
+    private func reanchorPanel(animate: Bool) {
+        guard let p = mainPanel, let host = hostingView else { return }
+        host.layoutSubtreeIfNeeded()
+        let h = max(180, ceil(host.fittingSize.height))
+        let targetFrame = computeAnchoredFrame(forWidth: SkyProWindowMetrics.width, height: h)
+        if abs(p.frame.origin.x - targetFrame.origin.x) > 0.5 ||
+           abs(p.frame.origin.y - targetFrame.origin.y) > 0.5 ||
+           abs(p.frame.size.height - targetFrame.size.height) > 0.5 {
+            p.setFrame(targetFrame, display: true, animate: animate)
+            host.frame = NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: h)
+        }
+    }
+
+    private func showAnchoredPanel() {
+        let p = ensurePanel()
         viewModel.setWindowVisible(true)
         viewModel.refreshNow(forceNotify: true)
+        reanchorPanel(animate: false)
         NSApp.activate(ignoringOtherApps: true)
-        mainWindow?.makeKeyAndOrderFront(nil)
+        p.makeKeyAndOrderFront(nil)
+        installOutsideClickMonitor()
+    }
+
+    private func hideAnchoredPanel() {
+        removeOutsideClickMonitor()
+        mainPanel?.orderOut(nil)
+        viewModel.setWindowVisible(false)
     }
 
     // MARK: - Menu Actions
@@ -341,16 +478,16 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     @objc private func onStatusItemClicked() {
         guard let ev = NSApp.currentEvent else { return }
         if ev.type == .rightMouseUp || ev.type == .rightMouseDown {
+            hideAnchoredPanel()
             viewModel.refreshNow(forceNotify: true)
             if let menu = statusMenu {
                 menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
             }
         } else {
-            if let w = mainWindow, w.isVisible, NSApp.isActive {
-                w.orderOut(nil)
-                viewModel.setWindowVisible(false)
+            if let p = mainPanel, p.isVisible {
+                hideAnchoredPanel()
             } else {
-                showMainWindow()
+                showAnchoredPanel()
             }
         }
     }
@@ -360,16 +497,16 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     @objc private func onShowMainWindowMenu() {
-        showMainWindow()
+        showAnchoredPanel()
     }
 
     @objc private func onToggleMirrorMenu() {
-        guard viewModel.allReady else { showMainWindow(); return }
+        guard viewModel.allReady else { showAnchoredPanel(); return }
         viewModel.setMirrorEnabled(!viewModel.mirrorEnabled)
     }
 
     @objc private func onToggleVHIDMenu() {
-        guard viewModel.allReady else { showMainWindow(); return }
+        guard viewModel.allReady else { showAnchoredPanel(); return }
         viewModel.setVHIDInputEnabled(!viewModel.vhidInputEnabled)
     }
 

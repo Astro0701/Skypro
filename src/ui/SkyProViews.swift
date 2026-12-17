@@ -4,10 +4,11 @@ import SwiftUI
 // MARK: - Bright Minimal Light-Mode Palette
 
 private enum SkyTheme {
-    static let canvasTop     = Color(red: 0.985, green: 0.990, blue: 1.000)
-    static let canvasBottom  = Color(red: 0.945, green: 0.968, blue: 0.998)
+    static let canvasTop     = Color(red: 0.988, green: 0.992, blue: 1.000)
+    static let canvasBottom  = Color(red: 0.950, green: 0.970, blue: 0.998)
     static let cardFill      = Color.white
     static let cardBorder    = Color(red: 0.87, green: 0.91, blue: 0.96)
+    static let panelBorder   = Color(red: 0.80, green: 0.86, blue: 0.94)
     static let inkPrimary    = Color(red: 0.08, green: 0.11, blue: 0.18)
     static let inkSecondary  = Color(red: 0.42, green: 0.47, blue: 0.56)
     static let inkTertiary   = Color(red: 0.56, green: 0.61, blue: 0.69)
@@ -17,9 +18,8 @@ private enum SkyTheme {
 }
 
 enum SkyProWindowMetrics {
-    static let width: CGFloat          = 368
-    static let unlockedHeight: CGFloat = 236
-    static let setupHeight: CGFloat    = 316
+    static let width: CGFloat        = 356
+    static let cornerRadius: CGFloat = 16
 }
 
 // MARK: - Reusable Light-Mode Components
@@ -63,56 +63,58 @@ private struct BrightCard<Content: View>: View {
     var body: some View {
         content()
             .background(
-                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                RoundedRectangle(cornerRadius: 13, style: .continuous)
                     .fill(SkyTheme.cardFill)
                     .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        RoundedRectangle(cornerRadius: 13, style: .continuous)
                             .strokeBorder(SkyTheme.cardBorder, lineWidth: 1)
                     )
             )
-            .shadow(color: Color(red: 0.12, green: 0.24, blue: 0.48).opacity(0.06), radius: 8, x: 0, y: 3)
+            .shadow(color: Color(red: 0.12, green: 0.24, blue: 0.48).opacity(0.05), radius: 6, x: 0, y: 2)
     }
 }
 
-// MARK: - Root SwiftUI Panel (Ultra-Clean, Bilingual, Zero Clutter)
+// MARK: - Root SwiftUI Menu-Bar Anchored Panel (Auto-Sized, Zero Clipping)
 
 struct SkyProRootView: View {
     @ObservedObject var vm: SkyProViewModel
     @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: 11) {
             headerBar
 
             // STRICT GATE LOGIC:
             // Only reveal the 2 switches AFTER all 3 prerequisites pass.
             if vm.allReady {
                 unlockedDashboard
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             } else {
                 setupGateView
-                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
 
             footerBar
         }
-        .padding(.top, 26)
-        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.horizontal, 14)
         .padding(.bottom, 13)
-        .frame(
-            width: SkyProWindowMetrics.width,
-            height: vm.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight,
-            alignment: .top
-        )
+        .frame(width: SkyProWindowMetrics.width)
+        .fixedSize(horizontal: false, vertical: true)
         .background(
-            LinearGradient(
-                colors: [SkyTheme.canvasTop, SkyTheme.canvasBottom],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            RoundedRectangle(cornerRadius: SkyProWindowMetrics.cornerRadius, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [SkyTheme.canvasTop, SkyTheme.canvasBottom],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: SkyProWindowMetrics.cornerRadius, style: .continuous)
+                        .strokeBorder(SkyTheme.panelBorder, lineWidth: 1)
+                )
         )
+        .clipShape(RoundedRectangle(cornerRadius: SkyProWindowMetrics.cornerRadius, style: .continuous))
         .preferredColorScheme(.light)
-        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: vm.allReady)
     }
 
     // MARK: - Header
@@ -123,15 +125,15 @@ struct SkyProRootView: View {
                 Image(nsImage: appIcon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 36, height: 36)
-                    .clipShape(RoundedRectangle(cornerRadius: 9.5, style: .continuous))
-                    .shadow(color: Color(red: 0.06, green: 0.16, blue: 0.40).opacity(0.16), radius: 4, x: 0, y: 2)
+                    .frame(width: 34, height: 34)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .shadow(color: Color(red: 0.06, green: 0.16, blue: 0.40).opacity(0.15), radius: 4, x: 0, y: 1.5)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 HStack(spacing: 5.5) {
                     Text("Skypro")
-                        .font(.system(size: 16, weight: .bold))
+                        .font(.system(size: 15.5, weight: .bold))
                         .foregroundStyle(SkyTheme.inkPrimary)
                     Text("v\(vm.appVersion)")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
@@ -189,7 +191,7 @@ struct SkyProRootView: View {
                     action: { vm.authorizeScreenRecording() }
                 )
 
-                Divider().padding(.horizontal, 14).opacity(0.55)
+                Divider().padding(.horizontal, 13).opacity(0.55)
 
                 prerequisiteRow(
                     symbol: "hand.raised.fingers.spread.fill",
@@ -204,7 +206,7 @@ struct SkyProRootView: View {
                     action: { vm.authorizeAccessibility() }
                 )
 
-                Divider().padding(.horizontal, 14).opacity(0.55)
+                Divider().padding(.horizontal, 13).opacity(0.55)
 
                 prerequisiteRow(
                     symbol: "cpu.fill",
@@ -232,15 +234,15 @@ struct SkyProRootView: View {
     ) -> some View {
         HStack(spacing: 10) {
             ZStack {
-                RoundedRectangle(cornerRadius: 9, style: .continuous)
+                RoundedRectangle(cornerRadius: 8.5, style: .continuous)
                     .fill((ready ? SkyTheme.emerald : tint).opacity(0.13))
-                    .frame(width: 34, height: 34)
+                    .frame(width: 32, height: 32)
                 Image(systemName: symbol)
-                    .font(.system(size: 15, weight: .semibold))
+                    .font(.system(size: 14.5, weight: .semibold))
                     .foregroundStyle(ready ? SkyTheme.emerald : tint)
             }
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 1.5) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(SkyTheme.inkPrimary)
@@ -263,45 +265,45 @@ struct SkyProRootView: View {
             } else if busy {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(width: 64)
+                    .frame(width: 60)
             } else {
                 Button(action: action) {
                     Text(buttonTitle)
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 12)
-                        .padding(.vertical, 5.5)
+                        .padding(.horizontal, 11)
+                        .padding(.vertical, 5)
                         .background(
                             Capsule(style: .continuous)
                                 .fill(SkyTheme.skyBlue)
-                                .shadow(color: SkyTheme.skyBlue.opacity(0.26), radius: 4, x: 0, y: 2)
+                                .shadow(color: SkyTheme.skyBlue.opacity(0.24), radius: 3, x: 0, y: 1.5)
                         )
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 13)
-        .padding(.vertical, 11)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
     }
 
     // MARK: - State B: Unlocked Minimal Control Dashboard (2 switches ONLY)
 
     private var unlockedDashboard: some View {
-        VStack(spacing: 9) {
+        VStack(spacing: 8) {
             BrightCard {
-                HStack(spacing: 12) {
+                HStack(spacing: 11) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 9.5, style: .continuous)
                             .fill(vm.mirrorEnabled ? SkyTheme.skyBlue.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 34, height: 34)
                         Image(systemName: "rectangle.on.rectangle")
-                            .font(.system(size: 15.5, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(vm.mirrorEnabled ? SkyTheme.skyBlue : SkyTheme.inkSecondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         Text(l10n.s("防截屏窗口镜像", "Window Capture Mirror"))
-                            .font(.system(size: 13.5, weight: .semibold))
+                            .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(SkyTheme.inkPrimary)
                         Text(mirrorSubtitle)
                             .font(.system(size: 11))
@@ -320,25 +322,25 @@ struct SkyProRootView: View {
                     .tint(SkyTheme.skyBlue)
                     .labelsHidden()
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
 
             BrightCard {
-                HStack(spacing: 12) {
+                HStack(spacing: 11) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        RoundedRectangle(cornerRadius: 9.5, style: .continuous)
                             .fill(vm.vhidInputEnabled ? SkyTheme.emerald.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
-                            .frame(width: 36, height: 36)
+                            .frame(width: 34, height: 34)
                         Image(systemName: "cpu.fill")
-                            .font(.system(size: 15.5, weight: .semibold))
+                            .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(vm.vhidInputEnabled ? SkyTheme.emerald : SkyTheme.inkSecondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 1.5) {
                         HStack(spacing: 5) {
                             Text(l10n.s("内核虚拟 HID", "Kernel Virtual HID"))
-                                .font(.system(size: 13.5, weight: .semibold))
+                                .font(.system(size: 13, weight: .semibold))
                                 .foregroundStyle(SkyTheme.inkPrimary)
                             Text("IOHID")
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
@@ -366,8 +368,8 @@ struct SkyProRootView: View {
                     .tint(SkyTheme.emerald)
                     .labelsHidden()
                 }
-                .padding(.horizontal, 13)
-                .padding(.vertical, 11)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 10)
             }
         }
     }
@@ -384,7 +386,7 @@ struct SkyProRootView: View {
     // MARK: - Minimal Footer (Copy Logs + Compact Menu with Language & Update)
 
     private var footerBar: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 7) {
             Text(footerStatusText)
                 .font(.system(size: 11))
                 .foregroundStyle(SkyTheme.inkSecondary)
@@ -397,7 +399,7 @@ struct SkyProRootView: View {
                     Text(l10n.s("重启生效", "Restart"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(SkyTheme.skyBlue)
-                        .padding(.horizontal, 9)
+                        .padding(.horizontal, 8.5)
                         .padding(.vertical, 4)
                         .background(
                             Capsule(style: .continuous)
@@ -415,7 +417,7 @@ struct SkyProRootView: View {
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(SkyTheme.inkSecondary)
-                .padding(.horizontal, 9)
+                .padding(.horizontal, 8.5)
                 .padding(.vertical, 4)
                 .background(
                     Capsule(style: .continuous)
