@@ -68,7 +68,7 @@ xattr -cr /Applications/Skypro.app
 
 ### Complete Uninstall
 
-Click **Uninstall Kernel Virtual HID Driver…** in the menu bar, or run:
+Open the Skypro panel and choose **`⋯` → Uninstall Kernel Driver…**, or run:
 
 ```bash
 sudo /Applications/Skypro.app/Contents/Resources/uninstall_vhid.sh

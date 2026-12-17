@@ -36,7 +36,7 @@
   - Bridge Socket：`/tmp/.<uuidv4>.sock`（`0600`，安装期随机生成并固定）
   - 应用日志：`~/Library/Logs/<uuid>/<uuid>.log`（`0700` / `0600`）
   - 系统支持目录、LaunchDaemon 与守护进程日志：安装期全 UUID 随机化
-- **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 毛玻璃面板 + 紧贴系统设置边框的「拖拽即授权」悬浮引导小窗，底层保持零开销 `-O3` C/OC 实时引擎。
+- **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 状态栏极简面板 + 紧贴系统设置边框的「拖拽即授权」引导小窗，底层保持零开销 `-O3` C/OC 实时引擎。
 - **离线内置公证驱动 & 一键卸载**：`Skypro.app/Contents/Resources/` 直接内置 Apple 公证 `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg`，全程免联网一键安装与零残留卸载。
 - **三重防卡键保护**：物理点击或按 `Esc` 立即复位；按键/鼠标空闲自动释放（1.5s / 3.0s）；退出同步硬件复位。
 
@@ -68,7 +68,7 @@ xattr -cr /Applications/Skypro.app
 
 ### 一键完整卸载
 
-右键菜单栏图标选择「**一键卸载内核虚拟 HID 驱动…**」，或运行：
+打开 Skypro 面板，点击右下角「**⋯ → 一键卸载内核驱动…**」，或运行：
 
 ```bash
 sudo /Applications/Skypro.app/Contents/Resources/uninstall_vhid.sh
