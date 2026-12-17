@@ -83,6 +83,13 @@ make e2e          # 32-case live E2E suite (requires https://github.com/tu95/sky
 
 ---
 
+## Roadmap
+
+- [ ] **SwiftUI + ObjC/C Hybrid UI** — Keep the low-level C/Objective-C real-time engine untouched while upgrading the macOS UI layer to native SwiftUI.
+- [ ] **First-Party DriverKit `.dext` (or Offline Bundled Driver)** — Bundle the notarized Virtual HID driver offline in the app package first, with a path to an independent self-signed SkyPro DriverKit `.dext` once Apple `com.apple.developer.driverkit.family.hid.virtual.device` entitlement is approved.
+
+---
+
 ## Docs & License
 
 - [Kernel Virtual HID Guide](docs/KERNEL_VHID.md) · [Control Socket RPC](docs/CONTROL_API.md)

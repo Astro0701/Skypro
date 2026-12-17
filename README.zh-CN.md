@@ -83,6 +83,13 @@ make e2e          # 32 项实机端到端测试（需先启动 https://github.co
 
 ---
 
+## 后续规划
+
+- [ ] **Swift (SwiftUI) + OC/C 混编架构**：保留零开销 C/OC 底层核心引擎，将界面层升级为原生 SwiftUI。
+- [ ] **驱动自包含与自研 `.dext` 路线**：优先支持离线内置驱动包一键安装，获批 Apple `com.apple.developer.driverkit.family.hid.virtual.device` 权限后切换为独立自研 SkyPro DriverKit 内核扩展。
+
+---
+
 ## 文档与协议
 
 - [内核虚拟 HID 详解](docs/KERNEL_VHID.md) · [随机控制 Socket 接口](docs/CONTROL_API.md)
