@@ -143,7 +143,7 @@
     self.needsSetupGate = !allReady;
     sdSyncPrerequisitesState(allReady);
 
-    sdLog("SkyPro v3.4 (Kernel VHID Only + Randomized IPC) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
+    sdLog("SkyPro v0.0.1 (Kernel VHID Only + Randomized IPC) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
           getpid(), sr, ax, vhidReady);
 
     // If Karabiner is installed & bridge connected but DriverKit extension not yet approved, prompt activation on launch
@@ -194,7 +194,7 @@
     } else {
         self.statusItem.button.title = @"SP";
     }
-    self.statusItem.button.toolTip = @"SkyPro · 天空上的老司机（左键打开面板 · 右键快捷菜单）";
+    self.statusItem.button.toolTip = @"SkyPro（左键打开面板 · 右键快捷菜单）";
     self.statusItem.button.target = self;
     self.statusItem.button.action = @selector(statusItemClicked:);
     [self.statusItem.button sendActionOn:(NSEventMaskLeftMouseUp | NSEventMaskRightMouseUp)];
@@ -499,7 +499,7 @@
                                              frame:NSMakeRect(70, 37, 170, 22)
                                               font:[NSFont systemFontOfSize:17.0 weight:NSFontWeightSemibold]
                                              color:[NSColor labelColor]]];
-    [self.mainContainer addSubview:[self makeLabel:@"天空上的老司机 · 内核级镜像与 HID"
+    [self.mainContainer addSubview:[self makeLabel:@"底层窗口镜像 · 内核虚拟 HID"
                                              frame:NSMakeRect(70, 59, 200, 16)
                                               font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
                                              color:[NSColor secondaryLabelColor]]];
@@ -1137,7 +1137,7 @@
 
 - (void)applicationWillTerminate:(NSNotification *)note {
     (void)note;
-    sdLog("SkyPro v3.4 terminating");
+    sdLog("SkyPro v0.0.1 terminating");
     [[[NSWorkspace sharedWorkspace] notificationCenter] removeObserver:self];
     [self.statusTimer invalidate];
     sdMirrorClearAllOnMain();

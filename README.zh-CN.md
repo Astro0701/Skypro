@@ -1,16 +1,16 @@
 <div align="center">
 
-# SkyPro · 天空上的老司机
+# SkyPro
 
 ### 你的 macOS 应用以为防截屏、反合成输入万无一失？<br/>SkyPro 直接在系统内核边界双杀——零注入、零 Hook、免关 SIP！
 
-**纯内核 DriverKit 虚拟 HID · 底层 SkyLight 窗口镜像 · 每次启动随机化隐蔽 IPC**<br/>
+**纯内核 DriverKit 虚拟 HID · 底层 SkyLight 窗口镜像 · 全路径 UUID 隔离**<br/>
 *不改目标程序 · 不注动态库 · 不关 SIP · 专为 Apple Silicon (`arm64`) 打造*
 
 [![Platform](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-000000?logo=apple&logoColor=white)](#系统要求)
-[![Input](https://img.shields.io/badge/输入引擎-DriverKit%20内核虚拟%20HID-0D9488)](#架构原理为什么越底层越原生)
+[![Input](https://img.shields.io/badge/输入引擎-DriverKit%20内核虚拟%20HID-0D9488)](#架构原理)
 [![SIP](https://img.shields.io/badge/SIP-无需关闭%20SIP-2563EB)](#系统要求)
-[![IPC](https://img.shields.io/badge/IPC-每次启动随机化%20Socket-EA580C)](#全随机化本地-ipc--零-tmp-特征残留)
+[![IPC](https://img.shields.io/badge/IPC-全路径%20UUID%20隔离-EA580C)](#全路径-uuid-隔离--零固定特征残留)
 [![License](https://img.shields.io/badge/License-MIT-4F46E5)](LICENSE)
 
 [English](README.md) | **简体中文**
@@ -19,29 +19,20 @@
 
 ---
 
-> **一句话看懂 SkyPro（天空上的老司机）**：一款纯原生 Objective-C / C 编写的开源 macOS 系统边界中间件，**不注入目标进程、不 Hook 内存、无需关闭 SIP**，直接在操作系统最底层同时打通两大痛点：
-> 1. **击穿 `NSWindowSharingNone`（`sharingType = none`）防截屏黑屏**：通过 `SkyLight` 在目标窗口正下方维护同层硬件镜像窗，让系统录屏 / 截屏 API（`ScreenCaptureKit`、`screencapture`）重新正常读到画面。
-> 2. **彻底告别应用层改写，强制纯内核虚拟 HID**：抛弃容易留痕迹的用户态 `CGEvent` 字段改写，直接把软件合成键鼠吞掉并经 Apple 公证开源 **DriverKit 内核虚拟 HID 驱动**由 `IOHID` 子系统原生产生真实硬件事件！
+> **一句话看懂 SkyPro**：原生开源 macOS 系统边界工具，**零进程注入、零内存 Hook、无需关闭 SIP**，直接在操作系统底层同时解决两大难题：
+> 1. **防截屏窗口可见**：通过 `SkyLight` 在 `sharingType = none` 窗口正下方维护同层镜像窗，让 `ScreenCaptureKit` / `screencapture` 正常读取画面。
+> 2. **纯内核虚拟 HID 输入**：彻底移除用户态改写，直接经 Apple 公证 **DriverKit 内核虚拟 HID** 原生产生真实硬件键鼠事件。
 
 ---
 
-## 架构原理：为什么越底层，越原生？
+## 架构原理
 
 ![SkyPro 架构原理拆解 — 底层窗口镜像与内核虚拟 HID](docs/assets/architecture-exploded-zh.webp)
 
-市面上大多数方案都在应用层硬碰硬——注入 dylib、Hook 函数，或者在事件层勉强改写 `CGEvent` 字段。这些手段不仅脆弱、破坏签名，还极易被校验逻辑识破。
+两条完全独立的系统底层管线，绕开应用层对抗：
 
-**SkyPro 选择绕开应用层对抗，把视觉与输入拆成两条彻底独立的系统底层管线：**
-
-### 1. 底层窗口镜像原理（左列 · 截屏与录屏链路）
-- **防截屏发生在哪一层**：目标应用将窗口设为 `NSWindowSharingNone`（`sharingType = none`），直接阻断 `ScreenCaptureKit` 和 `screencapture` 读取像素。
-- **SkyPro 介入在哪一层**：在 Apple Silicon 能效核（E-Core，`QOS_CLASS_UTILITY`）后台线程自动扫描屏幕上所有受保护窗口（`0 <= layer < 20`），通过 `SkyLight`（`SLSCaptureWindowsContentsToRectWithOptions`）读取真实像素，在目标窗口正下方同层渲染一块无边框、鼠标穿透的镜像窗口（`sharingType = readOnly`），通过 `NSWindowBelow` / `SLSOrderWindow` 严丝合缝贴合。
-- **拖拽防露边 & 智能省电**：标题栏或边缘拖拽瞬间隐藏镜像绝不露边；窗口退居后台自动降帧省电。
-
-### 2. 内核虚拟 HID 输入原理（右列 · 键鼠硬件链路）
-- **键鼠检测发生在哪一层（橙红高亮顶层）**：目标应用在**应用层**检查收到的 `CGEvent` 字段（`f41` 来源 PID、`f87` 硬件设备 ID、`f42` userData、`f45` stateID），借此揪出软件合成输入。
-- **SkyPro 介入在哪一层（青绿高亮内核层）**：SkyPro **彻底移除应用层改写模式**，直接把介入点下沉到紧贴物理硬件的 **`IOHID` 内核 / DriverKit 层**！P-Core 实时线程提前吞掉软件合成事件，经 `SkyProHIDBridge` 将标准 USB HID 报文交给 Apple 公证开源驱动 **Karabiner-DriverKit-VirtualHIDDevice v9.0.0**，由 macOS 内核原生产生真实硬件事件，一路自然穿过 `CGEvent` 管线进入目标应用。
-- **200Hz+ 物理鼠标零损耗**：常态下不订阅 `kCGEventMouseMoved`，高刷物理鼠标移动 **0.000 ms** Mach RPC 开销。
+- **底层窗口镜像（左）**：能效核（E-Core）线程自动扫描 `sharingType = none` 窗口，经 `SkyLight` 读取像素并在其正下方渲染鼠标穿透的 `readOnly` 镜像窗（`NSWindowBelow`）；拖拽瞬间自动隐藏防露边，后台自动降帧省电。
+- **内核虚拟 HID 输入（右）**：P-Core 三层实时 EventTap 提前吞掉软件合成事件（含 `MouseMoved`），由 `SkyProHIDBridge` 交给 Apple 公证驱动 **Karabiner-DriverKit-VirtualHIDDevice v9.0.0** 在 `IOHID` 内核层原生产生真实硬件事件，自然通过应用层 `f41 / f87 / f42 / f45` 校验；真实物理硬件事件走 <100 ns 快路径零感放行。
 
 ---
 
@@ -53,7 +44,7 @@
 | **是否需要关闭 SIP？** | 通常需要 | 否 | **否（Apple 公证 DriverKit）** |
 | **输入是否由内核 `IOHID` 原生产生？** | 否 | 否（仍留事件层特征） | **是（真实内核级虚拟 USB HID）** |
 | **解决 `sharingType = none` 截屏黑屏？** | 需逐 App 逆向 Hook | 否 | **是（全局通用底层镜像窗）** |
-| **200Hz+ 物理鼠标延迟** | 不稳定 | 未优化会掉帧 | **零损耗（不订阅 `MouseMoved`）** |
+| **物理鼠标延迟** | 不稳定 | 未优化会掉帧 | **<100 ns 硬件直通快路径** |
 | **是否在 `/tmp` 留固定 Socket 特征？** | 经常残留 | 经常残留 | **零残留（每次启动全随机 IPC）** |
 | **是否支持干净一键卸载？** | 手动清理困难 | — | **内置图形界面 + CLI 完整一键卸载** |
 
@@ -127,7 +118,7 @@ CODESIGN_ID="Developer ID Application: Your Name (TEAMID)" ./build.sh
 sudo ./scripts/uninstall_vhid.sh
 ```
 
-脚本会完整停用 DriverKit 系统扩展、停止并删除所有 LaunchDaemon、清理 `/Library/Application Support/SkyPro`、`/Library/Logs/SkyPro` 与 Karabiner DriverKit 文件，并清除安装包记录。
+脚本会完整停用 DriverKit 系统扩展、停止并删除所有随机 UUID 与历史 LaunchDaemon、清理全部 UUID 支持/日志目录与 Karabiner DriverKit 文件，并清除安装包记录。
 
 ---
 

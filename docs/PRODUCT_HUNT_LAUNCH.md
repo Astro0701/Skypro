@@ -106,7 +106,7 @@ Ready-to-paste launch assets for **Product Hunt**, **Hacker News (Show HN)**, **
 ## 5. 中文社媒发布文案（即刻 / 小红书 / V2EX / 公众号）
 
 **标题：**
-> 开源了个 macOS 底层黑科技 **SkyPro（天空上的老司机）**：免关 SIP、零注入、零 Hook，直接在内核边界双杀防截屏与反合成输入！
+> 开源了个 macOS 底层工具 **SkyPro**：免关 SIP、零注入、零 Hook，直接在内核边界双杀防截屏与反合成输入！
 
 **正文：**
 > 做 macOS 自动化、GUI Agent 或无障碍辅助的同学，一定踩过这两个终极天坑：

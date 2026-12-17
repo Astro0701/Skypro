@@ -25,23 +25,14 @@
 
 ---
 
-## Architecture: Why Operating Lower Changes Everything
+## Architecture
 
 ![SkyPro Architecture — Behind-Window Mirroring & Kernel Virtual HID](docs/assets/architecture-exploded.webp)
 
-Most macOS tools try to fight applications *at the application layer*—injecting dylibs, swizzling selectors, or spoofing `CGEvent` integer fields in user space. Every one of those hacks is brittle, invasive, and trivially detectable.
+Two independent OS-boundary pipelines—zero process injection, zero dylib hooks, SIP stays enabled:
 
-**SkyPro operates cleanly beneath both walls across two completely independent system pipelines:**
-
-### 1. Behind-Window Mirroring (Left Stack — Screen Capture Pipeline)
-- **Where capture blocking happens**: Apps set `NSWindowSharingNone` (`sharingType = none`), causing `ScreenCaptureKit` and `screencapture` to black out or omit the window.
-- **Where SkyPro operates**: On an Apple Silicon E-Core (`QOS_CLASS_UTILITY`) thread, SkyPro auto-discovers capture-protected windows globally (`0 <= layer < 20`), captures their live pixels directly via `SkyLight` (`SLSCaptureWindowsContentsToRectWithOptions`), and renders them onto a borderless, click-through `NSWindow` (`sharingType = readOnly`) ordered directly below (`NSWindowBelow` / `SLSOrderWindow`) the protected window at the exact same window level.
-- **Zero jitter, adaptive power**: Mirrors instantaneously hide during titlebar/edge window drags so they never bleed out, and dynamically throttle frame rate when protected windows move to the background.
-
-### 2. Pure Kernel Virtual HID Input (Right Stack — Hardware Event Pipeline)
-- **Where input detection happens**: Target apps sit at the **Application Layer** and inspect delivered `CGEvent` metadata (`f41` source PID, `f87` hardware device ID, `f42` userData, `f45` stateID) to flag synthetic software automation.
-- **Where SkyPro operates**: Instead of patching fields in user space, **SkyPro drops synthetic events early and re-emits genuine USB HID reports from the kernel `IOHID / DriverKit` layer** via our root bridge (`SkyProHIDBridge`) and the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0**. Because events originate natively from macOS `IOHID` right above physical hardware, they flow untouched through `WindowServer` and `CGEvent` dispatch into target apps.
-- **200Hz+ zero pointer lag**: SkyPro never subscribes to `kCGEventMouseMoved` during normal operation—physical high-refresh mice incur **0.000 ms** Mach RPC overhead.
+- **Window Mirroring (Left)** — Captures `sharingType = none` windows directly via `SkyLight` on an Apple Silicon E-Core thread and renders a click-through `readOnly` mirror directly underneath (`NSWindowBelow`), hiding instantly on window drags and throttling in the background.
+- **Kernel Virtual HID (Right)** — Drops synthetic `CGEvent` input (including `MouseMoved`) early in a 3-layer P-Core RT EventTap and re-emits genuine USB HID reports from `IOHID / DriverKit` (`Karabiner-DriverKit-VirtualHIDDevice v9.0.0`), passing target apps' `f41 / f87 / f42 / f45` checks natively with a <100 ns physical-hardware fast path.
 
 ---
 
@@ -53,7 +44,7 @@ Most macOS tools try to fight applications *at the application layer*—injectin
 | **Requires disabling SIP?** | Often Yes | No | **No (Apple-notarized DriverKit)** |
 | **Input originates from kernel `IOHID`?** | No | No (leaves event-layer traces) | **Yes (real virtual USB HID device)** |
 | **Captures `sharingType = none` windows?** | Requires per-app hooks | No | **Yes (global behind-window mirror)** |
-| **200Hz+ physical mouse overhead** | Varies | Tap overhead if unoptimized | **Zero (`MouseMoved` unsubscribed)** |
+| **Physical mouse overhead** | Varies | Tap overhead if unoptimized | **<100 ns hardware fast-path** |
 | **Static `/tmp` socket fingerprints?** | Often Yes | Often Yes | **Zero (per-launch randomized IPC)** |
 | **Clean one-click uninstall?** | Manual cleanup | N/A | **Built-in one-click GUI & CLI uninstaller** |
 
@@ -127,7 +118,7 @@ Want to completely remove the kernel driver and background daemons with zero lef
 sudo ./scripts/uninstall_vhid.sh
 ```
 
-This deactivates the DriverKit system extension cleanly, unloads and removes all LaunchDaemons, deletes `/Library/Application Support/SkyPro`, `/Library/Logs/SkyPro`, and Karabiner DriverKit files, and forgets the package receipt.
+This deactivates the DriverKit system extension cleanly, unloads and removes all UUID & legacy LaunchDaemons, deletes all UUID support/log directories and Karabiner DriverKit files, and forgets the package receipt.
 
 ---
 

@@ -57,6 +57,9 @@ for plist in \
     rm -f "$plist"
   fi
 done
+pkill -x SkyProHIDBridge 2>/dev/null || true
+pkill -x SkyDriverHIDBridge 2>/dev/null || true
+pkill -x Karabiner-VirtualHIDDevice-Daemon 2>/dev/null || true
 
 echo "=== [3/4] Removing UUID support directories, randomized sockets, and logs ==="
 for ep in \
