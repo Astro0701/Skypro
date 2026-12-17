@@ -92,6 +92,12 @@ make e2e          # 32 项实机端到端测试（需先启动 https://github.co
 
 ---
 
+## 致谢与出处
+
+SkyPro 的内核虚拟 HID 能力内置并基于 **[Karabiner-DriverKit-VirtualHIDDevice](https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice)**（`v9.0.0`）实现。该 Apple 公证的开源 DriverKit 虚拟 HID 驱动由 **Fumihiko Takayama（[pqrs-org](https://github.com/pqrs-org)）** 开发并以 Public Domain 开源发布——谨向 Karabiner-Elements 团队致敬，让现代 macOS 无需关闭 SIP 也能原生构建内核级虚拟键鼠！
+
+---
+
 ## 文档与协议
 
 - [内核虚拟 HID 详解](docs/KERNEL_VHID.md) · [随机控制 Socket 接口](docs/CONTROL_API.md)

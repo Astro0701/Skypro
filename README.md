@@ -92,6 +92,12 @@ make e2e          # 32-case live E2E suite (requires https://github.com/tu95/sky
 
 ---
 
+## Acknowledgments
+
+SkyPro's Kernel Virtual HID pipeline bundles and builds upon **[Karabiner-DriverKit-VirtualHIDDevice](https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice)** (`v9.0.0`), an Apple-notarized open-source macOS DriverKit virtual HID extension created by **Fumihiko Takayama ([pqrs-org](https://github.com/pqrs-org))** and generously released into the public domain. Deep gratitude to the Karabiner-Elements project for making SIP-safe kernel-level virtual HID possible on modern macOS.
+
+---
+
 ## Docs & License
 
 - [Kernel Virtual HID Guide](docs/KERNEL_VHID.md) · [Control Socket RPC](docs/CONTROL_API.md)
