@@ -203,11 +203,11 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
         vhidMenuItem?.state       = (vm.allReady && vm.vhidInputEnabled) ? .on : .off
 
         if let w = mainWindow, let host = hostingController {
-            let fitting = host.sizeThatFits(in: NSSize(width: 376, height: 600))
-            let targetH = max(280, ceil(fitting.height))
-            if abs(w.frame.height - targetH) > 2 {
+            host.view.layoutSubtreeIfNeeded()
+            let targetH = max(240, ceil(host.view.fittingSize.height))
+            if abs(w.contentLayoutRect.height - targetH) > 2 {
                 let topY = w.frame.maxY
-                let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: 376, height: targetH)
+                let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: 368, height: targetH)
                 w.setFrame(nextFrame, display: true, animate: true)
             }
         }
@@ -218,12 +218,13 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
     private func showMainWindow() {
         if mainWindow == nil {
             let hc = NSHostingController(rootView: SkyProRootView(vm: viewModel))
+            hc.sizingOptions = .preferredContentSize
             hostingController = hc
-            let fitting = hc.sizeThatFits(in: NSSize(width: 376, height: 600))
-            let initH = max(290, ceil(fitting.height))
+            hc.view.layoutSubtreeIfNeeded()
+            let initH = max(240, ceil(hc.view.fittingSize.height))
 
             let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 376, height: initH),
+                contentRect: NSRect(x: 0, y: 0, width: 368, height: initH),
                 styleMask: [.titled, .closable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -233,10 +234,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
+            w.appearance = NSAppearance(named: .aqua)
+            w.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.976, blue: 0.992, alpha: 1.0)
             w.contentViewController = hc
 
             let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
-            w.setFrameOrigin(NSPoint(x: vf.maxX - 376 - 18, y: vf.maxY - initH - 18))
+            w.setFrameOrigin(NSPoint(x: vf.maxX - 368 - 18, y: vf.maxY - initH - 18))
             mainWindow = w
         }
 

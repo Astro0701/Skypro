@@ -8,22 +8,22 @@ enum DockPermissionKind {
 
     var title: String {
         switch self {
-        case .screenRecording: return "屏幕录制权限"
-        case .accessibility:   return "辅助功能权限"
+        case .screenRecording: return "屏幕录制授权"
+        case .accessibility:   return "辅助功能授权"
         }
     }
 
     var badgeText: String {
         switch self {
-        case .screenRecording: return "第 1 步"
-        case .accessibility:   return "第 2 步"
+        case .screenRecording: return "拖入即完成"
+        case .accessibility:   return "拖入即完成"
         }
     }
 
     var idleHint: String {
         switch self {
-        case .screenRecording: return "抓住右边小飞机，直接拖进上方「屏幕录制」列表"
-        case .accessibility:   return "抓住右边小飞机，直接拖进上方「辅助功能」列表"
+        case .screenRecording: return "按住右侧 SkyPro.app，直接拖进上方「屏幕录制」列表"
+        case .accessibility:   return "按住右侧 SkyPro.app，直接拖进上方「辅助功能」列表"
         }
     }
 
@@ -33,15 +33,22 @@ enum DockPermissionKind {
 
     var successText: String {
         switch self {
-        case .screenRecording: return "屏幕录制已就绪！准备起飞"
-        case .accessibility:   return "辅助功能已就绪！准备起飞"
+        case .screenRecording: return "屏幕录制已授权成功！起飞"
+        case .accessibility:   return "辅助功能已授权成功！起飞"
         }
     }
 
     var accentColor: Color {
         switch self {
-        case .screenRecording: return Color(red: 0.14, green: 0.50, blue: 1.00)
-        case .accessibility:   return Color(red: 0.36, green: 0.38, blue: 0.98)
+        case .screenRecording: return Color(red: 0.10, green: 0.46, blue: 0.99)
+        case .accessibility:   return Color(red: 0.34, green: 0.36, blue: 0.96)
+        }
+    }
+
+    var accentNSColor: NSColor {
+        switch self {
+        case .screenRecording: return NSColor(calibratedRed: 0.10, green: 0.46, blue: 0.99, alpha: 1.0)
+        case .accessibility:   return NSColor(calibratedRed: 0.34, green: 0.36, blue: 0.96, alpha: 1.0)
         }
     }
 
@@ -55,7 +62,7 @@ enum DockPermissionKind {
     }
 }
 
-// MARK: - Shared Observable State for Live Drag & Celebration Animations
+// MARK: - Shared Observable State for Live Drag & Celebration
 
 @MainActor
 final class DockHelperState: ObservableObject {
@@ -73,7 +80,7 @@ private struct RipplingUpArrowsView: View {
     let flipDown: Bool
     @State private var phase: Int = 0
 
-    private let timer = Timer.publish(every: 0.28, on: .main, in: .common).autoconnect()
+    private let timer = Timer.publish(every: 0.26, on: .main, in: .common).autoconnect()
 
     var body: some View {
         VStack(spacing: -3) {
@@ -81,10 +88,10 @@ private struct RipplingUpArrowsView: View {
                 let order = flipDown ? idx : (2 - idx)
                 let lit = (phase % 3 == order)
                 Image(systemName: flipDown ? "chevron.down" : "chevron.up")
-                    .font(.system(size: 10.5, weight: .bold))
-                    .foregroundStyle(accent.opacity(lit ? 0.95 : (active ? 0.40 : 0.22)))
-                    .scaleEffect(lit ? 1.16 : 0.94)
-                    .animation(.easeInOut(duration: 0.22), value: phase)
+                    .font(.system(size: 11, weight: .heavy))
+                    .foregroundStyle(accent.opacity(lit ? 1.0 : (active ? 0.45 : 0.25)))
+                    .scaleEffect(lit ? 1.18 : 0.92)
+                    .animation(.easeInOut(duration: 0.20), value: phase)
             }
         }
         .onReceive(timer) { _ in
@@ -93,83 +100,80 @@ private struct RipplingUpArrowsView: View {
     }
 }
 
-// MARK: - Cute Bobbing Co-Pilot Mascot Badge
+// MARK: - Nano Banana Cartoon Mascot Sticker View (with Bobbing Animation)
 
-private struct CutePilotMascotView: View {
+private struct CartoonMascotView: View {
     let accent: Color
     let isDragging: Bool
     let isSuccess: Bool
-    @State private var floatUp = false
-    @State private var sparklePulse = false
+    @State private var bobUp = false
+
+    private static let cachedMascot: NSImage? = {
+        if let resDir = Bundle.main.resourcePath {
+            let p = (resDir as NSString).appendingPathComponent("mascot_drag_up.png")
+            if let img = NSImage(contentsOfFile: p) { return img }
+        }
+        let devPath = (FileManager.default.currentDirectoryPath as NSString).appendingPathComponent("resources/mascot_drag_up.png")
+        return NSImage(contentsOfFile: devPath)
+    }()
 
     var body: some View {
         ZStack {
-            // Soft breathing halo
             Circle()
                 .fill(
                     RadialGradient(
-                        colors: [(isSuccess ? Color.green : accent).opacity(0.32), .clear],
+                        colors: [(isSuccess ? Color.green : accent).opacity(0.18), .clear],
                         center: .center,
-                        startRadius: 2,
-                        endRadius: 26
+                        startRadius: 4,
+                        endRadius: 30
                     )
                 )
-                .frame(width: 48, height: 48)
-                .scaleEffect(sparklePulse ? 1.12 : 0.92)
-
-            // Rounded cute icon badge
-            RoundedRectangle(cornerRadius: 13, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: isSuccess
-                            ? [Color(red: 0.12, green: 0.78, blue: 0.45), Color(red: 0.04, green: 0.58, blue: 0.36)]
-                            : [accent, accent.opacity(0.75)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-                .frame(width: 40, height: 40)
-                .shadow(color: (isSuccess ? Color.green : accent).opacity(0.38), radius: 7, x: 0, y: 3)
+                .frame(width: 58, height: 58)
 
             if isSuccess {
-                Image(systemName: "checkmark.seal.fill")
-                    .font(.system(size: 20, weight: .bold))
-                    .foregroundStyle(.white)
-                    .transition(.scale.combined(with: .opacity))
+                ZStack {
+                    Circle()
+                        .fill(Color(red: 0.06, green: 0.72, blue: 0.46))
+                        .frame(width: 44, height: 44)
+                        .shadow(color: Color.green.opacity(0.32), radius: 6, x: 0, y: 3)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 21, weight: .heavy))
+                        .foregroundStyle(.white)
+                }
+                .transition(.scale.combined(with: .opacity))
+            } else if let mascot = Self.cachedMascot {
+                Image(nsImage: mascot)
+                    .resizable()
+                    .interpolation(.high)
+                    .aspectRatio(contentMode: .fit)
+                    .frame(width: 60, height: 60)
+                    .offset(y: bobUp ? -3.0 : 2.0)
+                    .rotationEffect(.degrees(isDragging ? -6 : (bobUp ? -2.5 : 2.0)))
+                    .shadow(color: accent.opacity(0.16), radius: 4, x: 0, y: 2)
             } else {
-                Image(systemName: isDragging ? "paperplane.fill" : "airplane")
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .rotationEffect(.degrees(isDragging ? -12 : (floatUp ? -32 : -24)))
-                    .offset(y: floatUp ? -2.2 : 2.2)
+                Image(systemName: "airplane.circle.fill")
+                    .font(.system(size: 36))
+                    .foregroundStyle(accent)
+                    .offset(y: bobUp ? -2.5 : 2.5)
             }
-
-            // Tiny twinkling star sparkle
-            Image(systemName: "sparkle")
-                .font(.system(size: 8.5, weight: .bold))
-                .foregroundStyle(isSuccess ? Color.yellow : Color.white.opacity(0.92))
-                .offset(x: 15, y: -15)
-                .scaleEffect(sparklePulse ? 1.25 : 0.7)
-                .opacity(sparklePulse ? 1.0 : 0.45)
         }
-        .frame(width: 46, height: 46)
+        .frame(width: 60, height: 60)
         .onAppear {
-            withAnimation(.easeInOut(duration: 1.35).repeatForever(autoreverses: true)) {
-                floatUp = true
-            }
-            withAnimation(.easeInOut(duration: 1.05).repeatForever(autoreverses: true)) {
-                sparklePulse = true
+            withAnimation(.easeInOut(duration: 1.25).repeatForever(autoreverses: true)) {
+                bobUp = true
             }
         }
     }
 }
 
-// MARK: - Native AppKit Drag Source (writes public.file-url for SkyPro.app directly)
+// MARK: - Bright Light-Mode Draggable App Sticker Chip (writes public.file-url)
 
 final class DraggableAppChipNSView: NSView, NSDraggingSource {
     private var mouseDownEvent: NSEvent?
     private weak var state: DockHelperState?
     private let accentNSColor: NSColor
+    private var isHoveredLocal = false
+    private var isDraggingLocal = false
 
     init(frame frameRect: NSRect, state: DockHelperState, accent: NSColor) {
         self.state = state
@@ -177,8 +181,6 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
         super.init(frame: frameRect)
         wantsLayer = true
         layer?.cornerRadius = 13
-        layer?.borderWidth = 1.4
-        updateAppearance(hovered: false, dragging: false)
 
         let area = NSTrackingArea(
             rect: .zero,
@@ -193,20 +195,6 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func updateAppearance(hovered: Bool, dragging: Bool) {
-        if dragging {
-            layer?.backgroundColor = accentNSColor.withAlphaComponent(0.28).cgColor
-            layer?.borderColor = accentNSColor.withAlphaComponent(0.92).cgColor
-        } else if hovered {
-            layer?.backgroundColor = accentNSColor.withAlphaComponent(0.20).cgColor
-            layer?.borderColor = accentNSColor.withAlphaComponent(0.75).cgColor
-        } else {
-            layer?.backgroundColor = accentNSColor.withAlphaComponent(0.11).cgColor
-            layer?.borderColor = accentNSColor.withAlphaComponent(0.45).cgColor
-        }
-        needsDisplay = true
-    }
-
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
         true
     }
@@ -217,14 +205,16 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
     }
 
     override func mouseEntered(with event: NSEvent) {
-        updateAppearance(hovered: true, dragging: false)
+        isHoveredLocal = true
+        needsDisplay = true
         Task { @MainActor [weak state] in
             state?.isHovered = true
         }
     }
 
     override func mouseExited(with event: NSEvent) {
-        updateAppearance(hovered: false, dragging: false)
+        isHoveredLocal = false
+        needsDisplay = true
         Task { @MainActor [weak state] in
             state?.isHovered = false
         }
@@ -233,24 +223,45 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
 
-        // Draw crisp rounded SkyPro app icon
-        let iconRect = NSRect(x: 9, y: (bounds.height - 30) * 0.5, width: 30, height: 30)
+        // Bright white pill with cheerful sky-blue tint on hover/drag
+        let bgRect = bounds.insetBy(dx: 1.5, dy: 1.5)
+        let bgPath = NSBezierPath(roundedRect: bgRect, xRadius: 12, yRadius: 12)
+        if isDraggingLocal {
+            NSColor(calibratedRed: 0.87, green: 0.93, blue: 1.00, alpha: 1.0).setFill()
+        } else if isHoveredLocal {
+            NSColor(calibratedRed: 0.92, green: 0.96, blue: 1.00, alpha: 1.0).setFill()
+        } else {
+            NSColor.white.setFill()
+        }
+        bgPath.fill()
+
+        // Cute dashed blue drag-me border (solid when hovered/dragged)
+        accentNSColor.withAlphaComponent(isHoveredLocal || isDraggingLocal ? 0.95 : 0.65).setStroke()
+        bgPath.lineWidth = (isHoveredLocal || isDraggingLocal) ? 1.8 : 1.4
+        if !isHoveredLocal && !isDraggingLocal {
+            let pattern: [CGFloat] = [5.0, 3.0]
+            bgPath.setLineDash(pattern, count: 2, phase: 0)
+        }
+        bgPath.stroke()
+
+        // Crisp rounded SkyPro app icon
+        let iconRect = NSRect(x: 9, y: (bounds.height - 32) * 0.5, width: 32, height: 32)
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: iconRect, xRadius: 7, yRadius: 7).addClip()
+        NSBezierPath(roundedRect: iconRect, xRadius: 8, yRadius: 8).addClip()
         let icon = NSApp.applicationIconImage ?? NSImage(named: NSImage.applicationIconName)
         icon?.draw(in: iconRect)
         NSGraphicsContext.restoreGraphicsState()
 
         let titleAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 12.5, weight: .bold),
-            .foregroundColor: NSColor.labelColor
+            .foregroundColor: NSColor(calibratedRed: 0.08, green: 0.11, blue: 0.18, alpha: 1.0)
         ]
         let subAttrs: [NSAttributedString.Key: Any] = [
-            .font: NSFont.systemFont(ofSize: 10.5, weight: .semibold),
+            .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
             .foregroundColor: accentNSColor
         ]
-        ("SkyPro.app" as NSString).draw(at: NSPoint(x: 45, y: 23), withAttributes: titleAttrs)
-        ("抓我拖入 ↑" as NSString).draw(at: NSPoint(x: 45, y: 7), withAttributes: subAttrs)
+        ("SkyPro.app" as NSString).draw(at: NSPoint(x: 47, y: 24), withAttributes: titleAttrs)
+        ("按住拖上去 ↑" as NSString).draw(at: NSPoint(x: 47, y: 8), withAttributes: subAttrs)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -272,7 +283,7 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
 
         let appURL = Bundle.main.bundleURL as NSURL
         let dragItem = NSDraggingItem(pasteboardWriter: appURL)
-        let previewSize = NSSize(width: 52, height: 52)
+        let previewSize = NSSize(width: 54, height: 54)
         let previewImg = NSImage(size: previewSize, flipped: false) { r in
             NSBezierPath(roundedRect: r.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12).addClip()
             (NSApp.applicationIconImage ?? NSImage(named: NSImage.applicationIconName))?.draw(in: r.insetBy(dx: 2, dy: 2))
@@ -280,7 +291,7 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
         }
         let localPt = convert(down.locationInWindow, from: nil)
         dragItem.setDraggingFrame(
-            NSRect(x: localPt.x - 26, y: localPt.y - 26, width: 52, height: 52),
+            NSRect(x: localPt.x - 27, y: localPt.y - 27, width: 54, height: 54),
             contents: previewImg
         )
         beginDraggingSession(with: [dragItem], event: down, source: self)
@@ -291,7 +302,8 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
     }
 
     func draggingSession(_ session: NSDraggingSession, willBeginAt screenPoint: NSPoint) {
-        updateAppearance(hovered: true, dragging: true)
+        isDraggingLocal = true
+        needsDisplay = true
         Task { @MainActor [weak state] in
             state?.isDragging = true
         }
@@ -299,9 +311,12 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
 
     func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
         NSCursor.arrow.set()
-        updateAppearance(hovered: false, dragging: false)
+        isDraggingLocal = false
+        isHoveredLocal = false
+        needsDisplay = true
         Task { @MainActor [weak state] in
             state?.isDragging = false
+            state?.isHovered = false
         }
     }
 }
@@ -311,13 +326,13 @@ private struct DraggableAppChipRepresentable: NSViewRepresentable {
     let accent: NSColor
 
     func makeNSView(context: Context) -> DraggableAppChipNSView {
-        DraggableAppChipNSView(frame: NSRect(x: 0, y: 0, width: 132, height: 46), state: state, accent: accent)
+        DraggableAppChipNSView(frame: NSRect(x: 0, y: 0, width: 138, height: 48), state: state, accent: accent)
     }
 
     func updateNSView(_ nsView: DraggableAppChipNSView, context: Context) {}
 }
 
-// MARK: - Pointer Notch Shape (Cute Speech-Bubble Connector Facing System Settings)
+// MARK: - Pointer Notch Shape
 
 private struct DockNotchTriangle: Shape {
     let pointingDown: Bool
@@ -338,7 +353,7 @@ private struct DockNotchTriangle: Shape {
     }
 }
 
-// MARK: - Cute Docked Companion Card View
+// MARK: - Bright, Cute Cartoon Companion Card View
 
 private struct PermissionDockCardView: View {
     let kind: DockPermissionKind
@@ -348,11 +363,8 @@ private struct PermissionDockCardView: View {
     @State private var appeared = false
     @State private var chipPulse = false
 
-    private var accentNSColor: NSColor {
-        kind == .screenRecording
-            ? NSColor(calibratedRed: 0.14, green: 0.50, blue: 1.00, alpha: 1.0)
-            : NSColor(calibratedRed: 0.36, green: 0.38, blue: 0.98, alpha: 1.0)
-    }
+    private let inkPrimary   = Color(red: 0.08, green: 0.11, blue: 0.18)
+    private let inkSecondary = Color(red: 0.36, green: 0.42, blue: 0.52)
 
     var body: some View {
         VStack(spacing: 0) {
@@ -360,8 +372,8 @@ private struct PermissionDockCardView: View {
                 notchPointer(pointingDown: false)
             }
 
-            HStack(spacing: 12) {
-                CutePilotMascotView(
+            HStack(spacing: 10) {
+                CartoonMascotView(
                     accent: kind.accentColor,
                     isDragging: state.isDragging,
                     isSuccess: state.isGrantedSuccess
@@ -370,27 +382,27 @@ private struct PermissionDockCardView: View {
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         Text(state.isGrantedSuccess ? kind.successText : kind.title)
-                            .font(.system(size: 13.5, weight: .bold))
-                            .foregroundStyle(state.isGrantedSuccess ? Color.green : .primary)
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(state.isGrantedSuccess ? Color(red: 0.05, green: 0.65, blue: 0.42) : inkPrimary)
 
                         if !state.isGrantedSuccess {
-                            Text(state.isDragging ? "拖拽中…" : kind.badgeText)
-                                .font(.system(size: 10, weight: .bold))
-                                .padding(.horizontal, 6.5)
+                            Text(state.isDragging ? "松手即可" : kind.badgeText)
+                                .font(.system(size: 10.5, weight: .bold))
+                                .padding(.horizontal, 7)
                                 .padding(.vertical, 2)
                                 .background(
                                     Capsule(style: .continuous)
-                                        .fill(kind.accentColor.opacity(state.isDragging ? 0.26 : 0.14))
+                                        .fill(kind.accentColor.opacity(0.13))
                                 )
                                 .foregroundStyle(kind.accentColor)
                         }
                     }
 
                     Text(state.isGrantedSuccess
-                         ? "授权已生效，小窗即将自动收起 ✨"
+                         ? "权限已生效，小熊助手收队啦 ✨"
                          : (state.isDragging ? kind.draggingHint : kind.idleHint))
-                        .font(.system(size: 11.5, weight: .regular))
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(inkSecondary)
                         .lineLimit(1)
                 }
 
@@ -404,93 +416,89 @@ private struct PermissionDockCardView: View {
                     )
                     .padding(.trailing, 2)
 
-                    DraggableAppChipRepresentable(state: state, accent: accentNSColor)
-                        .frame(width: 132, height: 46)
+                    DraggableAppChipRepresentable(state: state, accent: kind.accentNSColor)
+                        .frame(width: 138, height: 48)
                         .scaleEffect(state.isDragging ? 0.96 : (state.isHovered ? 1.04 : (chipPulse ? 1.015 : 0.995)))
                         .shadow(
-                            color: kind.accentColor.opacity(state.isHovered || state.isDragging ? 0.35 : 0.15),
+                            color: kind.accentColor.opacity(state.isHovered || state.isDragging ? 0.30 : 0.14),
                             radius: state.isHovered ? 10 : 5,
                             x: 0,
                             y: 2
                         )
-                        .animation(.spring(response: 0.25, dampingFraction: 0.72), value: state.isHovered)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.72), value: state.isDragging)
+                        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: state.isHovered)
+                        .animation(.spring(response: 0.24, dampingFraction: 0.72), value: state.isDragging)
                 }
 
                 Button(action: onClose) {
                     Image(systemName: "xmark.circle.fill")
-                        .font(.system(size: 15.5))
-                        .foregroundStyle(.secondary.opacity(0.75))
+                        .font(.system(size: 16))
+                        .foregroundStyle(Color(red: 0.68, green: 0.73, blue: 0.80))
                 }
                 .buttonStyle(.plain)
                 .help("关闭悬浮引导")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 11)
-            .frame(width: 520, height: 70)
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .padding(.vertical, 10)
+            .frame(width: 556, height: 74)
             .background(
-                ZStack {
-                    VisualEffectBlurView(material: .hudWindow, blendingMode: .behindWindow)
-                    LinearGradient(
-                        colors: [
-                            (state.isGrantedSuccess ? Color.green : kind.accentColor).opacity(0.09),
-                            Color.clear
-                        ],
-                        startPoint: .leading,
-                        endPoint: .trailing
-                    )
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(
-                            LinearGradient(
-                                colors: [
-                                    (state.isGrantedSuccess ? Color.green : kind.accentColor).opacity(state.isDragging ? 0.80 : 0.42),
-                                    Color.primary.opacity(0.12)
-                                ],
-                                startPoint: .topLeading,
-                                endPoint: .bottomTrailing
-                            ),
-                            lineWidth: state.isDragging ? 1.8 : 1.15
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: state.isGrantedSuccess
+                                ? [Color.white, Color(red: 0.92, green: 0.99, blue: 0.95)]
+                                : [Color.white, Color(red: 0.94, green: 0.97, blue: 1.00)],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
                         )
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .strokeBorder(
+                                (state.isGrantedSuccess ? Color(red: 0.08, green: 0.72, blue: 0.48) : kind.accentColor)
+                                    .opacity(state.isDragging ? 0.90 : 0.55),
+                                lineWidth: state.isDragging ? 2.2 : 1.5
+                            )
+                    )
             )
-            .shadow(color: Color.black.opacity(0.24), radius: 16, x: 0, y: 7)
+            .shadow(color: Color(red: 0.06, green: 0.18, blue: 0.42).opacity(0.22), radius: 18, x: 0, y: 8)
 
             if state.dockedAbove {
                 notchPointer(pointingDown: true)
             }
         }
-        .frame(width: 520, height: 80)
+        .frame(width: 556, height: 84)
+        .preferredColorScheme(.light)
         .scaleEffect(appeared ? 1.0 : 0.88)
         .opacity(appeared ? 1.0 : 0.0)
         .onAppear {
-            withAnimation(.spring(response: 0.36, dampingFraction: 0.74)) {
+            withAnimation(.spring(response: 0.34, dampingFraction: 0.74)) {
                 appeared = true
             }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
+            withAnimation(.easeInOut(duration: 1.5).repeatForever(autoreverses: true)) {
                 chipPulse = true
             }
         }
-        .animation(.spring(response: 0.32, dampingFraction: 0.78), value: state.isGrantedSuccess)
+        .animation(.spring(response: 0.30, dampingFraction: 0.78), value: state.isGrantedSuccess)
         .animation(.easeInOut(duration: 0.18), value: state.isDragging)
     }
 
     private func notchPointer(pointingDown: Bool) -> some View {
         DockNotchTriangle(pointingDown: pointingDown)
-            .fill((state.isGrantedSuccess ? Color.green : kind.accentColor).opacity(0.70))
-            .frame(width: 18, height: 9)
-            .shadow(color: (state.isGrantedSuccess ? Color.green : kind.accentColor).opacity(0.45), radius: 4, x: 0, y: 0)
+            .fill(state.isGrantedSuccess ? Color(red: 0.08, green: 0.72, blue: 0.48) : kind.accentColor)
+            .frame(width: 20, height: 10)
+            .shadow(color: kind.accentColor.opacity(0.35), radius: 3, x: 0, y: 0)
     }
 }
 
-// MARK: - Spring-Physics 60fps System Settings Dock Tracker
+// MARK: - 60fps Spring-Physics System Settings Dock Tracker
 
 @MainActor
 final class PermissionDockController {
     static let shared = PermissionDockController()
 
-    private let panelW: CGFloat = 520
-    private let panelH: CGFloat = 80
+    private let panelW: CGFloat = 556
+    private let panelH: CGFloat = 84
 
     private var panel: NSPanel?
     private var state = DockHelperState()
@@ -498,7 +506,6 @@ final class PermissionDockController {
     private var currentKind: DockPermissionKind?
     private var onGrantedCallback: (() -> Void)?
 
-    // Spring-physics tracking state (for cute smooth magnetic follow!)
     private var hasInitialPosition = false
     private var curX: CGFloat = 0
     private var curY: CGFloat = 0
@@ -528,6 +535,7 @@ final class PermissionDockController {
         p.backgroundColor = .clear
         p.hasShadow = false
         p.level = .floating
+        p.appearance = NSAppearance(named: .aqua)
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         p.hidesOnDeactivate = false
         p.isMovableByWindowBackground = false
@@ -543,7 +551,6 @@ final class PermissionDockController {
 
         stepSpringFollow(snapImmediately: true)
 
-        // 60fps silky spring tracking of System Settings window (zero permissions required!)
         trackTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 self?.tick()
@@ -557,9 +564,7 @@ final class PermissionDockController {
     func dismiss() {
         trackTimer?.invalidate()
         trackTimer = nil
-        if let p = panel {
-            p.orderOut(nil)
-        }
+        panel?.orderOut(nil)
         panel = nil
         currentKind = nil
         onGrantedCallback = nil
@@ -578,7 +583,6 @@ final class PermissionDockController {
             onGrantedCallback = nil
             cb?()
 
-            // Show adorable celebration animation for 1.1s before gracefully fading away
             Task { @MainActor [weak self] in
                 try? await Task.sleep(nanoseconds: 1_100_000_000)
                 guard let self = self, self.celebrating else { return }
@@ -600,7 +604,6 @@ final class PermissionDockController {
         guard let panel = panel else { return }
         guard let settingsRect = findSystemSettingsWindowRect() else {
             missFrames += 1
-            // Wait up to 3.5s for System Settings to finish opening; if minimized/closed later, hide softly
             if hasInitialPosition && missFrames > 15 {
                 if panel.alphaValue > 0.05 {
                     NSAnimationContext.runAnimationGroup { ctx in
@@ -613,7 +616,6 @@ final class PermissionDockController {
         }
         missFrames = 0
 
-        // Convert CG top-left coordinates to AppKit bottom-left using the true primary display (origin == .zero)
         let primaryScreen = NSScreen.screens.first(where: { $0.frame.origin == .zero }) ?? NSScreen.screens.first
         let primaryH = primaryScreen?.frame.height ?? 900
         let appKitX = settingsRect.origin.x
@@ -653,7 +655,6 @@ final class PermissionDockController {
             return
         }
 
-        // Critically-damped cute magnetic spring integration (dt = 1/60s)
         let dt: CGFloat = 1.0 / 60.0
         let stiffness: CGFloat = 290.0
         let damping: CGFloat   = 26.0

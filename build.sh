@@ -71,6 +71,9 @@ fi
 if [[ -f "resources/AppIcon.icns" ]]; then
   cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 fi
+if [[ -f "resources/mascot_drag_up.png" ]]; then
+  cp resources/mascot_drag_up.png "$APP/Contents/Resources/mascot_drag_up.png"
+fi
 cp scripts/install_vhid.sh "$APP/Contents/Resources/install_vhid.sh"
 cp scripts/uninstall_vhid.sh "$APP/Contents/Resources/uninstall_vhid.sh"
 chmod +x "$APP/Contents/Resources/install_vhid.sh" "$APP/Contents/Resources/uninstall_vhid.sh"

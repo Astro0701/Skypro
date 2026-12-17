@@ -1,27 +1,23 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Native macOS Vibrancy Wrapper
+// MARK: - Bright Light-Mode Palette (Crisp & Cheerful even over dark terminals)
 
-struct VisualEffectBlurView: NSViewRepresentable {
-    var material: NSVisualEffectView.Material = .popover
-    var blendingMode: NSVisualEffectView.BlendingMode = .behindWindow
-
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let v = NSVisualEffectView()
-        v.material = material
-        v.blendingMode = blendingMode
-        v.state = .active
-        return v
-    }
-
-    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
-        nsView.material = material
-        nsView.blendingMode = blendingMode
-    }
+private enum SkyTheme {
+    static let canvasTop     = Color(red: 0.985, green: 0.990, blue: 1.000)
+    static let canvasBottom  = Color(red: 0.945, green: 0.968, blue: 0.998)
+    static let cardFill      = Color.white
+    static let cardBorder    = Color(red: 0.87, green: 0.91, blue: 0.96)
+    static let inkPrimary    = Color(red: 0.08, green: 0.11, blue: 0.18)
+    static let inkSecondary  = Color(red: 0.42, green: 0.47, blue: 0.56)
+    static let inkTertiary   = Color(red: 0.56, green: 0.61, blue: 0.69)
+    static let skyBlue       = Color(red: 0.10, green: 0.46, blue: 0.99)
+    static let emerald       = Color(red: 0.05, green: 0.68, blue: 0.45)
+    static let indigo        = Color(red: 0.36, green: 0.38, blue: 0.96)
+    static let coralRed      = Color(red: 0.90, green: 0.26, blue: 0.28)
 }
 
-// MARK: - Reusable Glass Components
+// MARK: - Reusable Light-Mode Components
 
 private struct StatusPill: View {
     let text: String
@@ -30,101 +26,111 @@ private struct StatusPill: View {
     var body: some View {
         HStack(spacing: 5) {
             Circle()
-                .fill(ready ? Color.green : Color.secondary.opacity(0.65))
+                .fill(ready ? SkyTheme.emerald : Color(red: 0.94, green: 0.58, blue: 0.14))
                 .frame(width: 6.5, height: 6.5)
-                .shadow(color: ready ? Color.green.opacity(0.6) : .clear, radius: 3)
             Text(text)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(ready ? Color.green : Color.secondary)
+                .font(.system(size: 11.5, weight: .bold))
+                .foregroundStyle(ready ? SkyTheme.emerald : Color(red: 0.76, green: 0.44, blue: 0.06))
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4.5)
         .background(
             Capsule(style: .continuous)
-                .fill(ready ? Color.green.opacity(0.14) : Color.primary.opacity(0.06))
+                .fill(ready
+                      ? SkyTheme.emerald.opacity(0.12)
+                      : Color(red: 0.99, green: 0.94, blue: 0.85))
                 .overlay(
                     Capsule(style: .continuous)
-                        .strokeBorder(ready ? Color.green.opacity(0.32) : Color.primary.opacity(0.10), lineWidth: 0.8)
+                        .strokeBorder(
+                            ready
+                                ? SkyTheme.emerald.opacity(0.30)
+                                : Color(red: 0.94, green: 0.72, blue: 0.36).opacity(0.45),
+                            lineWidth: 0.9
+                        )
                 )
         )
     }
 }
 
-private struct GlassCard<Content: View>: View {
+private struct BrightCard<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         content()
             .background(
                 RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .fill(Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                    .fill(SkyTheme.cardFill)
                     .overlay(
                         RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.9)
+                            .strokeBorder(SkyTheme.cardBorder, lineWidth: 1)
                     )
             )
-            .shadow(color: Color.black.opacity(0.06), radius: 6, x: 0, y: 2)
+            .shadow(color: Color(red: 0.12, green: 0.24, blue: 0.48).opacity(0.06), radius: 8, x: 0, y: 3)
     }
 }
 
-// MARK: - Root SwiftUI Panel
+// MARK: - Root SwiftUI Panel (Compact, Zero Empty Padding!)
 
 struct SkyProRootView: View {
     @ObservedObject var vm: SkyProViewModel
 
     var body: some View {
-        ZStack {
-            VisualEffectBlurView(material: .popover, blendingMode: .behindWindow)
-                .ignoresSafeArea()
+        VStack(spacing: 12) {
+            headerBar
 
-            VStack(spacing: 14) {
-                headerBar
-
-                // STRICT GATE LOGIC:
-                // Only show the 2 feature switches AFTER all 3 prerequisites are granted & ready!
-                if vm.allReady {
-                    unlockedDashboard
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                } else {
-                    setupGateView
-                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
-                }
-
-                footerBar
+            // STRICT GATE LOGIC:
+            // Only reveal the 2 feature switches AFTER all 3 prerequisites are granted & ready!
+            if vm.allReady {
+                unlockedDashboard
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
+            } else {
+                setupGateView
+                    .transition(.opacity.combined(with: .scale(scale: 0.98)))
             }
-            .padding(.top, 30)
-            .padding(.horizontal, 18)
-            .padding(.bottom, 14)
+
+            footerBar
         }
-        .frame(width: 376)
-        .animation(.spring(response: 0.32, dampingFraction: 0.86), value: vm.allReady)
+        .padding(.top, 30)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 14)
+        .frame(width: 368)
+        .fixedSize(horizontal: false, vertical: true)
+        .background(
+            LinearGradient(
+                colors: [SkyTheme.canvasTop, SkyTheme.canvasBottom],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+        .preferredColorScheme(.light)
+        .animation(.spring(response: 0.30, dampingFraction: 0.86), value: vm.allReady)
     }
 
     // MARK: - Header
 
     private var headerBar: some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             if let appIcon = NSApp.applicationIconImage {
                 Image(nsImage: appIcon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 38, height: 38)
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: Color.black.opacity(0.18), radius: 4, x: 0, y: 2)
+                    .shadow(color: Color(red: 0.06, green: 0.16, blue: 0.40).opacity(0.18), radius: 5, x: 0, y: 2)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("SkyPro")
-                        .font(.system(size: 17, weight: .bold))
-                        .foregroundStyle(.primary)
+                        .font(.system(size: 16.5, weight: .bold))
+                        .foregroundStyle(SkyTheme.inkPrimary)
                     Text("v0.0.1")
-                        .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundStyle(.tertiary)
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(SkyTheme.inkTertiary)
                 }
-                Text(vm.allReady ? "底层镜像 · 内核虚拟 HID" : "完成以下授权后自动启用功能")
+                Text(vm.allReady ? "底层镜像 · 内核虚拟 HID" : "完成授权后自动开启功能开关")
                     .font(.system(size: 11.5))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SkyTheme.inkSecondary)
             }
 
             Spacer()
@@ -133,41 +139,41 @@ struct SkyProRootView: View {
         }
     }
 
-    // MARK: - State A: Setup Gate (NO switches exposed before all 3 items are ready)
+    // MARK: - State A: Setup Gate (NO feature switches exposed until all 3 pass)
 
     private var setupGateView: some View {
-        VStack(spacing: 10) {
-            GlassCard {
+        VStack(spacing: 9) {
+            BrightCard {
                 VStack(spacing: 0) {
                     prerequisiteRow(
                         symbol: "rectangle.dashed.badge.record",
-                        tint: .blue,
+                        tint: SkyTheme.skyBlue,
                         title: "屏幕录制",
-                        subtitle: vm.screenRecordingReady ? "已就绪" : "未就绪 · 支持直接拖入设置列表",
+                        subtitle: vm.screenRecordingReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
                         ready: vm.screenRecordingReady,
                         buttonTitle: "去授权",
                         busy: false,
                         action: { vm.authorizeScreenRecording() }
                     )
 
-                    Divider().padding(.horizontal, 14).opacity(0.5)
+                    Divider().padding(.horizontal, 14).opacity(0.55)
 
                     prerequisiteRow(
                         symbol: "hand.raised.fingers.spread.fill",
-                        tint: .indigo,
+                        tint: SkyTheme.indigo,
                         title: "辅助功能",
-                        subtitle: vm.accessibilityReady ? "已就绪" : "未就绪 · 支持直接拖入设置列表",
+                        subtitle: vm.accessibilityReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
                         ready: vm.accessibilityReady,
                         buttonTitle: "去授权",
                         busy: false,
                         action: { vm.authorizeAccessibility() }
                     )
 
-                    Divider().padding(.horizontal, 14).opacity(0.5)
+                    Divider().padding(.horizontal, 14).opacity(0.55)
 
                     prerequisiteRow(
                         symbol: "cpu.fill",
-                        tint: .teal,
+                        tint: SkyTheme.emerald,
                         title: "内核虚拟 HID 驱动",
                         subtitle: vm.driverSubStatus,
                         ready: vm.vhidReady,
@@ -180,18 +186,19 @@ struct SkyProRootView: View {
 
             HStack(spacing: 8) {
                 Button(action: { vm.requestUninstallVHID() }) {
-                    HStack(spacing: 5) {
+                    HStack(spacing: 4) {
                         Image(systemName: "trash")
                             .font(.system(size: 11, weight: .medium))
                         Text("一键卸载内核驱动")
                             .font(.system(size: 11.5, weight: .medium))
                     }
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
+                    .foregroundStyle(SkyTheme.inkSecondary)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5.5)
                     .background(
                         Capsule(style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
+                            .fill(Color.white)
+                            .overlay(Capsule().strokeBorder(SkyTheme.cardBorder, lineWidth: 1))
                     )
                 }
                 .buttonStyle(.plain)
@@ -206,12 +213,13 @@ struct SkyProRootView: View {
                         Text("刷新状态")
                             .font(.system(size: 11.5, weight: .medium))
                     }
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SkyTheme.inkSecondary)
                     .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 5.5)
                     .background(
                         Capsule(style: .continuous)
-                            .fill(Color.primary.opacity(0.05))
+                            .fill(Color.white)
+                            .overlay(Capsule().strokeBorder(SkyTheme.cardBorder, lineWidth: 1))
                     )
                 }
                 .buttonStyle(.plain)
@@ -229,23 +237,23 @@ struct SkyProRootView: View {
         busy: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: 11) {
+        HStack(spacing: 10) {
             ZStack {
                 RoundedRectangle(cornerRadius: 9, style: .continuous)
-                    .fill((ready ? Color.green : tint).opacity(0.14))
+                    .fill((ready ? SkyTheme.emerald : tint).opacity(0.13))
                     .frame(width: 34, height: 34)
                 Image(systemName: symbol)
                     .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(ready ? Color.green : tint)
+                    .foregroundStyle(ready ? SkyTheme.emerald : tint)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(SkyTheme.inkPrimary)
                 Text(subtitle)
                     .font(.system(size: 11))
-                    .foregroundStyle(ready ? Color.green : .secondary)
+                    .foregroundStyle(ready ? SkyTheme.emerald : SkyTheme.inkSecondary)
                     .lineLimit(1)
             }
 
@@ -256,13 +264,13 @@ struct SkyProRootView: View {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 13.5))
                     Text("已就绪")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 12, weight: .bold))
                 }
-                .foregroundStyle(Color.green)
+                .foregroundStyle(SkyTheme.emerald)
             } else if busy {
                 ProgressView()
                     .controlSize(.small)
-                    .frame(width: 68)
+                    .frame(width: 64)
             } else {
                 Button(action: action) {
                     Text(buttonTitle)
@@ -272,39 +280,39 @@ struct SkyProRootView: View {
                         .padding(.vertical, 5.5)
                         .background(
                             Capsule(style: .continuous)
-                                .fill(Color.accentColor)
+                                .fill(SkyTheme.skyBlue)
+                                .shadow(color: SkyTheme.skyBlue.opacity(0.28), radius: 4, x: 0, y: 2)
                         )
                 }
                 .buttonStyle(.plain)
             }
         }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 11)
     }
 
-    // MARK: - State B: Unlocked Main Control Dashboard (only shown when all 3 items are ready)
+    // MARK: - State B: Unlocked Main Control Dashboard (only visible when all 3 ready)
 
     private var unlockedDashboard: some View {
-        VStack(spacing: 10) {
-            // Card 1: Window Mirroring
-            GlassCard {
+        VStack(spacing: 9) {
+            BrightCard {
                 HStack(spacing: 12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(vm.mirrorEnabled ? Color.blue.opacity(0.16) : Color.primary.opacity(0.06))
-                            .frame(width: 38, height: 38)
+                            .fill(vm.mirrorEnabled ? SkyTheme.skyBlue.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
+                            .frame(width: 36, height: 36)
                         Image(systemName: "rectangle.on.rectangle")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(vm.mirrorEnabled ? Color.blue : .secondary)
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(vm.mirrorEnabled ? SkyTheme.skyBlue : SkyTheme.inkSecondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2.5) {
+                    VStack(alignment: .leading, spacing: 2) {
                         Text("防截屏窗口镜像")
                             .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(.primary)
+                            .foregroundStyle(SkyTheme.inkPrimary)
                         Text(mirrorSubtitle)
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SkyTheme.inkSecondary)
                             .lineLimit(1)
                     }
 
@@ -316,40 +324,39 @@ struct SkyProRootView: View {
                     ))
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .tint(.blue)
+                    .tint(SkyTheme.skyBlue)
                     .labelsHidden()
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
             }
 
-            // Card 2: Pure Kernel Virtual HID
-            GlassCard {
+            BrightCard {
                 HStack(spacing: 12) {
                     ZStack {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(vm.vhidInputEnabled ? Color.teal.opacity(0.16) : Color.primary.opacity(0.06))
-                            .frame(width: 38, height: 38)
+                            .fill(vm.vhidInputEnabled ? SkyTheme.emerald.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
+                            .frame(width: 36, height: 36)
                         Image(systemName: "cpu.fill")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(vm.vhidInputEnabled ? Color.teal : .secondary)
+                            .font(.system(size: 15.5, weight: .semibold))
+                            .foregroundStyle(vm.vhidInputEnabled ? SkyTheme.emerald : SkyTheme.inkSecondary)
                     }
 
-                    VStack(alignment: .leading, spacing: 2.5) {
-                        HStack(spacing: 6) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
                             Text("内核虚拟 HID")
                                 .font(.system(size: 13.5, weight: .semibold))
-                                .foregroundStyle(.primary)
+                                .foregroundStyle(SkyTheme.inkPrimary)
                             Text("IOHID")
                                 .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                 .padding(.horizontal, 5.5)
                                 .padding(.vertical, 1.5)
-                                .background(Capsule().fill(Color.teal.opacity(0.15)))
-                                .foregroundStyle(Color.teal)
+                                .background(Capsule().fill(SkyTheme.emerald.opacity(0.13)))
+                                .foregroundStyle(SkyTheme.emerald)
                         }
                         Text(vhidSubtitle)
                             .font(.system(size: 11))
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(SkyTheme.inkSecondary)
                             .lineLimit(1)
                     }
 
@@ -361,14 +368,13 @@ struct SkyProRootView: View {
                     ))
                     .toggleStyle(.switch)
                     .controlSize(.small)
-                    .tint(.teal)
+                    .tint(SkyTheme.emerald)
                     .labelsHidden()
                 }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 13)
+                .padding(.horizontal, 13)
+                .padding(.vertical, 11)
             }
 
-            // Quick Action Strip
             HStack(spacing: 8) {
                 quickActionButton(icon: "camera.viewfinder", title: "截屏预览", destructive: false) {
                     vm.takeScreenshotPreview()
@@ -398,21 +404,19 @@ struct SkyProRootView: View {
                 Image(systemName: icon)
                     .font(.system(size: 13.5, weight: .medium))
                 Text(title)
-                    .font(.system(size: 10.5, weight: .medium))
+                    .font(.system(size: 10.5, weight: .semibold))
             }
-            .foregroundStyle(destructive ? Color.red.opacity(0.88) : .primary)
+            .foregroundStyle(destructive ? SkyTheme.coralRed : SkyTheme.inkPrimary)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 8)
             .background(
                 RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(destructive
-                          ? Color.red.opacity(0.08)
-                          : Color(nsColor: .controlBackgroundColor).opacity(0.55))
+                    .fill(destructive ? Color(red: 1.0, green: 0.95, blue: 0.95) : Color.white)
                     .overlay(
                         RoundedRectangle(cornerRadius: 11, style: .continuous)
                             .strokeBorder(
-                                destructive ? Color.red.opacity(0.20) : Color.primary.opacity(0.07),
-                                lineWidth: 0.8
+                                destructive ? SkyTheme.coralRed.opacity(0.24) : SkyTheme.cardBorder,
+                                lineWidth: 1
                             )
                     )
             )
@@ -442,7 +446,7 @@ struct SkyProRootView: View {
         HStack(spacing: 8) {
             Text(footerStatusText)
                 .font(.system(size: 11))
-                .foregroundStyle(.secondary)
+                .foregroundStyle(SkyTheme.inkSecondary)
                 .lineLimit(1)
 
             Spacer()
@@ -462,7 +466,7 @@ struct SkyProRootView: View {
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 15))
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(SkyTheme.inkSecondary)
             }
             .menuStyle(.borderlessButton)
             .menuIndicator(.hidden)
@@ -476,7 +480,7 @@ struct SkyProRootView: View {
             return toast
         }
         if !vm.allReady {
-            return "全部 3 项就绪后自动解锁保护开关"
+            return "3 项全部就绪后自动解锁保护开关"
         }
         return "镜像 \(vm.mirrorWindows) 窗 · HID \(vm.vhidRelayCount) 次"
     }
