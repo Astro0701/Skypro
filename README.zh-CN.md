@@ -4,7 +4,7 @@
 
 # Skypro
 
-**原生 macOS 系统边界工具：底层窗口防截屏镜像 + 纯内核 DriverKit 虚拟 HID 输入**<br/>
+**更安全地在 macOS 上使用 AI Computer Use —— 底层窗口防截屏镜像 + 纯内核 DriverKit 虚拟 HID 输入**<br/>
 *零进程注入 · 零 Hook · 免关 SIP · Apple Silicon (`arm64`)*
 
 [![macOS](https://img.shields.io/badge/macOS-13%20Ventura%20%7C%2014%20Sonoma%20%7C%2015%20Sequoia%2B-000000?logo=apple&logoColor=white)](#支持版本与环境要求)
@@ -29,6 +29,7 @@
 
 ## 核心特性
 
+- **更安全地使用 Computer Use**：让各类 AI Computer Use 工具在 macOS 系统边界安全看到受保护窗口并输出原生内核级 HID 键鼠操作——无需关闭 SIP、零进程注入、不修改目标应用。
 - **纯内核虚拟 HID 输入**：软件合成事件统一在 macOS `IOHID / DriverKit` 内核层原生重建为真实硬件事件，零应用层特征残留。
 - **三道强制准入门槛**：启动自动校验**屏幕录制 + 辅助功能 + 内核虚拟 HID**，未全部就绪前锁定保护功能。
 - **全路径 UUID 隔离**：除 `/Applications/Skypro.app` 外零固定路径：
