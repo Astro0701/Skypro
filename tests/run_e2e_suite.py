@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """
-SkyDriver v3.3.4 Comprehensive 32-Case End-to-End Automated Test Suite
-- Tests BOTH Mode 1 (event-layer rewrite) and Mode 2 (kernel virtual HID) against a test target app
-- Covers all 4 CGEvent injection paths (HID, Session, AnnotatedSession, PostToPid),
-  all 4 EventSourceStateIDs (NULL, HID, Combined, Private), locked/unlocked f42 tags,
-  pre-spoofed f41=0 w/ missing f87, double/right/middle clicks, drag, line/pixel/zero-delta scroll,
-  ASCII, Shift-upper, nav keys, Esc, modifiers, Cmd+A, Chinese (kc=0 & kc!=0), Emoji surrogate pair.
-- Clears the target event log before each mode pass, harvests & strictly validates every line.
-- Environment overrides: SKYDRIVER_E2E_TARGET_APP (process name, default SkyDriverTestDemo),
-  SKYDRIVER_E2E_TARGET_LOG (target event log path, default /tmp/skydriver_testdemo_events.log).
+SkyPro v3.4 End-to-End Automated Test Suite (Pure Kernel Virtual HID)
+- Automatically discovers SkyPro's randomized per-launch control socket via
+  `defaults read com.skypro.app SDControlSocketPath` (or SKYPRO_SOCK env override).
+- Verifies all 4 CGEvent injection paths (HID, Session, AnnotatedSession, PostToPid),
+  all 4 EventSourceStateIDs, locked/unlocked f42 tags, clicks/double/right/middle/drag/scroll,
+  ASCII, Shift-upper, nav keys, Esc, modifiers, Cmd+A, Unicode/Chinese/Emoji, NX_SYSDEFINED,
+  anti-stick watchdogs, and Session-layer f42 tunneling.
 """
 import json
 import os
@@ -18,16 +16,39 @@ import subprocess
 import sys
 import time
 
-SOCK_PATH = "/tmp/skydriver.sock"
-TARGET_LOG = os.environ.get("SKYDRIVER_E2E_TARGET_LOG", "/tmp/skydriver_testdemo_events.log")
-TARGET_APP = os.environ.get("SKYDRIVER_E2E_TARGET_APP", "SkyDriverTestDemo")
-SD_BIN    = "/Applications/SkyDriver.app/Contents/MacOS/SkyDriver"
+TARGET_LOG = os.environ.get("SKYPRO_E2E_TARGET_LOG",
+                            os.environ.get("SKYDRIVER_E2E_TARGET_LOG", "/tmp/skydriver_testdemo_events.log"))
+TARGET_APP = os.environ.get("SKYPRO_E2E_TARGET_APP",
+                            os.environ.get("SKYDRIVER_E2E_TARGET_APP", "SkyDriverTestDemo"))
+SKYPRO_APP = os.environ.get(
+    "SKYPRO_APP",
+    "/Applications/SkyPro.app" if os.path.exists("/Applications/SkyPro.app") else os.path.abspath("SkyPro.app"),
+)
 
 
-def rpc(obj):
+def discover_control_socket():
+    env_sock = os.environ.get("SKYPRO_SOCK") or os.environ.get("SKYDRIVER_SOCK")
+    if env_sock:
+        return env_sock
+    try:
+        out = subprocess.check_output(
+            ["defaults", "read", "com.skypro.app", "SDControlSocketPath"],
+            stderr=subprocess.DEVNULL,
+        ).decode().strip()
+        if out and os.path.exists(out):
+            return out
+    except subprocess.CalledProcessError:
+        pass
+    raise RuntimeError(
+        "Could not discover SkyPro's randomized control socket. "
+        "Ensure SkyPro.app is running or pass SKYPRO_SOCK=/path/to/ipc-*.sock"
+    )
+
+
+def rpc(sock_path, obj):
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     s.settimeout(5.0)
-    s.connect(SOCK_PATH)
+    s.connect(sock_path)
     s.sendall((json.dumps(obj) + "\n").encode())
     chunks = []
     while True:
@@ -42,7 +63,10 @@ def rpc(obj):
 
 
 def find_target_pid():
-    out = subprocess.check_output(["pgrep", "-x", TARGET_APP]).decode().strip().splitlines()
+    try:
+        out = subprocess.check_output(["pgrep", "-x", TARGET_APP]).decode().strip().splitlines()
+    except subprocess.CalledProcessError:
+        out = []
     if not out:
         raise RuntimeError(f"{TARGET_APP} is not running")
     return int(out[0])
@@ -119,20 +143,22 @@ def analyze_log(path):
     return stats, lines
 
 
-def run_pass(mode_key, target_pid):
-    print(f"\n==================== PASS: {mode_key} ====================")
-    st_before = rpc({"cmd": "status"})
-    rpc({"cmd": "mode", "mode": mode_key})
+def run_vhid_pass(sock_path, target_pid):
+    print("\n==================== PASS: vhid (Kernel Virtual HID) ====================")
+    st_before = rpc(sock_path, {"cmd": "status"})
+    res = rpc(sock_path, {"cmd": "mode", "mode": "vhid"})
+    if not res.get("ok"):
+        raise RuntimeError(f"Failed to enable vhid mode: {res}")
     time.sleep(0.25)
 
-    out_file = f"/tmp/sd_e2e_{mode_key}.txt"
+    out_file = "/tmp/sp_e2e_vhid.txt"
     try:
         os.remove(out_file)
     except FileNotFoundError:
         pass
     t0 = time.time()
     proc = subprocess.run(
-        ["open", "-n", "-W", "/Applications/SkyDriver.app", "--args", "--e2e-test", str(target_pid), out_file],
+        ["open", "-n", "-W", SKYPRO_APP, "--args", "--e2e-test", str(target_pid), out_file],
         capture_output=True, text=True, timeout=45
     )
     elapsed = time.time() - t0
@@ -141,71 +167,74 @@ def run_pass(mode_key, target_pid):
         with open(out_file, "r", encoding="utf-8", errors="replace") as f:
             runner_out = f.read().strip()
             print(runner_out)
+        os.remove(out_file)
     if proc.stderr.strip():
         print("STDERR:", proc.stderr.strip())
     if proc.returncode != 0:
         raise RuntimeError(f"e2e runner failed rc={proc.returncode}")
 
     time.sleep(0.35)
-    st_after = rpc({"cmd": "status"})
-    stats, lines = analyze_log(TARGET_LOG)
+    st_after = rpc(sock_path, {"cmd": "status"})
+    stats, _ = analyze_log(TARGET_LOG)
     stats["split_stuck"] = ("splitMouseStuck=1" in runner_out)
     stats["orphan_stuck"] = ("orphanWatchdogStuck=1" in runner_out)
     m_tun = re.search(r"E2E_SESSION_TUNNEL tagged=(\d+) untagged=(\d+)", runner_out)
     stats["session_tagged"] = int(m_tun.group(1)) if m_tun else 0
     stats["session_untagged"] = int(m_tun.group(2)) if m_tun else -1
 
-    delta_m1 = st_after["counts"]["mode1Rewrite"] - st_before["counts"]["mode1Rewrite"]
-    delta_m2 = st_after["counts"]["mode2aVhid"] - st_before["counts"]["mode2aVhid"]
-    delta_uni = st_after["counts"]["unicodePassthrough"] - st_before["counts"]["unicodePassthrough"]
+    delta_vhid = st_after["counts"]["vhidRelay"] - st_before["counts"]["vhidRelay"]
+    delta_uni  = st_after["counts"]["unicodePassthrough"] - st_before["counts"]["unicodePassthrough"]
 
-    print(f"[{mode_key}] Elapsed={elapsed:.2f}s | SkyDriver delta: mode1Rewrite=+{delta_m1} mode2aVhid=+{delta_m2} unicodePassthrough=+{delta_uni}")
-    print(f"[{mode_key}] target log: total={stats['total_lines']} pass_hw={stats['pass_hw']} "
+    print(f"[vhid] Elapsed={elapsed:.2f}s | SkyPro delta: vhidRelay=+{delta_vhid} unicodePassthrough=+{delta_uni}")
+    print(f"[vhid] target log: total={stats['total_lines']} pass_hw={stats['pass_hw']} "
           f"alert_synth={stats['alert_synth']} warn_f42={stats['warn_f42']} warn_nof87={stats['warn_nof87']} "
           f"buttons={stats['mock_buttons']} esc={stats['esc_pass']} scroll={stats['scroll_pass']} "
           f"right={stats['right_click_pass']} other={stats['other_click_pass']} drag={stats['drag_pass']} "
           f"dbl={stats['dbl_click_pass']} unicode={stats['unicode_pass']} sysdef={stats['sysdef_pass']}")
-    print(f"[{mode_key}] Observed HID dev IDs: {stats['vhid_dev_ids']}")
+    print(f"[vhid] Observed HID dev IDs: {stats['vhid_dev_ids']}")
     for sm in stats["sent_msgs"]:
-        print(f"[{mode_key}] Sent: {sm}")
+        print(f"[vhid] Sent: {sm}")
     if stats["bad_lines"]:
-        print(f"[{mode_key}] BAD LINES ({len(stats['bad_lines'])}):")
+        print(f"[vhid] BAD LINES ({len(stats['bad_lines'])}):")
         for bl in stats["bad_lines"][:20]:
             print("  !!", bl)
     return stats
 
 
 def main():
+    sock_path = discover_control_socket()
     target_pid = find_target_pid()
-    st0 = rpc({"cmd": "status"})
+    st0 = rpc(sock_path, {"cmd": "status"})
     orig_mode = st0["mode"]
-    print("SkyDriver initial status:", json.dumps({
-        k: st0[k] for k in ("pid", "mode", "tapLevel", "tapReady", "mirror", "mode2a")
+    print("SkyPro control socket:", sock_path)
+    print("SkyPro initial status:", json.dumps({
+        k: st0[k] for k in ("pid", "prerequisitesReady", "mode", "tapLevel", "tapReady", "mirror", "vhid")
     }, ensure_ascii=False))
+
+    if not st0.get("prerequisitesReady"):
+        raise RuntimeError("SkyPro prerequisites are not ready (requires Screen Recording, Accessibility, and Kernel Virtual HID)")
 
     ok = True
     try:
-        s1 = run_pass("mode1", target_pid)
-        s2 = run_pass("mode2a", target_pid)
-        for name, st in (("mode1", s1), ("mode2a", s2)):
-            if st["alert_synth"] != 0 or st["warn_f42"] != 0 or st["warn_nof87"] != 0 or st["bad_lines"]:
-                ok = False
-                print(f"FAIL [{name}]: found alerts/warnings!")
-            if (st["pass_hw"] < 60 or st["mock_buttons"] < 3 or st["esc_pass"] < 4 or
-                st["right_click_pass"] < 1 or st["other_click_pass"] < 1 or
-                st["dbl_click_pass"] < 1 or st["scroll_pass"] < 3 or
-                st["unicode_pass"] < 6 or st["sysdef_pass"] < 4 or not st["sent_msgs"]):
-                ok = False
-                print(f"FAIL [{name}]: missing expected functional coverage!")
-            if name == "mode2a" and (st["split_stuck"] or st["orphan_stuck"]):
-                ok = False
-                print(f"FAIL [mode2a]: stuck-button safety regression! split={st['split_stuck']} orphan={st['orphan_stuck']}")
-            if st["session_tagged"] < 4 or st["session_untagged"] != 0:
-                ok = False
-                print(f"FAIL [{name}]: Session f42 tunnel leak! tagged={st['session_tagged']} untagged={st['session_untagged']}")
+        st = run_vhid_pass(sock_path, target_pid)
+        if st["alert_synth"] != 0 or st["warn_f42"] != 0 or st["warn_nof87"] != 0 or st["bad_lines"]:
+            ok = False
+            print("FAIL [vhid]: found alerts/warnings!")
+        if (st["pass_hw"] < 60 or st["mock_buttons"] < 3 or st["esc_pass"] < 4 or
+            st["right_click_pass"] < 1 or st["other_click_pass"] < 1 or
+            st["dbl_click_pass"] < 1 or st["scroll_pass"] < 3 or
+            st["unicode_pass"] < 6 or st["sysdef_pass"] < 4 or not st["sent_msgs"]):
+            ok = False
+            print("FAIL [vhid]: missing expected functional coverage!")
+        if st["split_stuck"] or st["orphan_stuck"]:
+            ok = False
+            print(f"FAIL [vhid]: stuck-button safety regression! split={st['split_stuck']} orphan={st['orphan_stuck']}")
+        if st["session_tagged"] < 4 or st["session_untagged"] != 0:
+            ok = False
+            print(f"FAIL [vhid]: Session f42 tunnel leak! tagged={st['session_tagged']} untagged={st['session_untagged']}")
     finally:
-        rpc({"cmd": "mode", "mode": orig_mode})
-        print(f"\nRestored SkyDriver mode -> {orig_mode}")
+        rpc(sock_path, {"cmd": "mode", "mode": orig_mode})
+        print(f"\nRestored SkyPro mode -> {orig_mode}")
 
     print("\nFINAL_E2E_VERDICT=" + ("ALL_PASS" if ok else "FAILED"))
     sys.exit(0 if ok else 1)

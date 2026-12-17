@@ -1,6 +1,6 @@
 // sd_e2e_test.m — Standalone external-process E2E input injection test harness
-// Invoked via: /Applications/SkyDriver.app/Contents/MacOS/SkyDriver --e2e-test <targetPid>
-// Runs as an independent PID (distinct from the running SkyDriver daemon) while inheriting
+// Invoked via: /Applications/SkyPro.app/Contents/MacOS/SkyPro --e2e-test <targetPid>
+// Runs as an independent PID (distinct from the running SkyPro daemon) while inheriting
 // the signed app's Accessibility permission, exercising every macOS CGEvent injection path,
 // EventSourceState, f42 userData write-lock variant, mouse/drag/scroll/keyboard/shortcut/
 // modifier/Unicode/Emoji case end-to-end against a generic test target app.
@@ -8,38 +8,66 @@
 #import <Cocoa/Cocoa.h>
 #import <CoreGraphics/CoreGraphics.h>
 #import <ApplicationServices/ApplicationServices.h>
+#import <IOKit/IOKitLib.h>
+#include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
-
-#include <pthread.h>
 
 #ifndef kCGEventSystemDefined
 #define kCGEventSystemDefined ((CGEventType)14)
 #endif
 static const int64_t kE2ESkyTag = 0x00534B5944524956LL; // 'SKYDRIV'
 
-// 模拟上游 Session 层防人工打断被动监听器（与真实上游工具 loc=1 mask=0xe4000fe 完全一致）
-static volatile int gSessionMonActive     = 0;
-static volatile int gSessionMonTagged     = 0;
-static volatile int gSessionMonUntagged   = 0;
-static volatile int gSessionMonPhysical   = 0;
-static CFRunLoopRef gSessionMonRL         = NULL;
+// Simulated upstream Session-layer passive monitor (matches loc=1 ListenOnly monitors)
+static _Atomic int          gSessionMonActive     = 0;
+static _Atomic int          gSessionMonTagged     = 0;
+static _Atomic int          gSessionMonUntagged   = 0;
+static _Atomic int          gSessionMonPhysical   = 0;
+static _Atomic int64_t      gE2EVHIDMouseDevID    = 0;
+static _Atomic(CFRunLoopRef) gSessionMonRL        = NULL;
+
+static int64_t e2eLookupVHIDPointingDevID(void) {
+    CFMutableDictionaryRef matching = IOServiceMatching("IOHIDEventService");
+    if (!matching) return 0;
+    io_iterator_t iter = IO_OBJECT_NULL;
+    if (IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iter) != KERN_SUCCESS) return 0;
+    io_object_t svc = IO_OBJECT_NULL;
+    int64_t found = 0;
+    while ((svc = IOIteratorNext(iter)) != IO_OBJECT_NULL) {
+        CFTypeRef sn = IORegistryEntryCreateCFProperty(svc, CFSTR("SerialNumber"), kCFAllocatorDefault, 0);
+        if (sn && CFGetTypeID(sn) == CFStringGetTypeID()) {
+            if ([(__bridge NSString *)sn containsString:@"VirtualHIDPointing"]) {
+                uint64_t entryId = 0;
+                if (IORegistryEntryGetRegistryEntryID(svc, &entryId) == KERN_SUCCESS && entryId != 0) {
+                    found = (int64_t)entryId;
+                }
+            }
+        }
+        if (sn) CFRelease(sn);
+        IOObjectRelease(svc);
+    }
+    IOObjectRelease(iter);
+    return found;
+}
 
 static CGEventRef sessionMonCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef ev, void *refcon) {
-    (void)proxy; (void)refcon; (void)type;
-    if (!gSessionMonActive) return ev;
+    (void)proxy; (void)refcon;
+    if (!atomic_load(&gSessionMonActive)) return ev;
     int64_t f41 = CGEventGetIntegerValueField(ev, 41);
     int64_t f42 = CGEventGetIntegerValueField(ev, 42);
     int64_t f87 = CGEventGetIntegerValueField(ev, 87);
+    int64_t vhidMouse = atomic_load(&gE2EVHIDMouseDevID);
     if (f42 == kE2ESkyTag) {
-        gSessionMonTagged++;
-    } else if (f41 == 0 && (type == kCGEventMouseMoved || type == kCGEventLeftMouseDragged) && f87 != 0x10003c65eLL) {
+        atomic_fetch_add(&gSessionMonTagged, 1);
+    } else if (f41 == 0 && (type == kCGEventMouseMoved || type == kCGEventLeftMouseDragged) &&
+               (vhidMouse == 0 || f87 != vhidMouse)) {
         // Ignore live human physical mouse wiggles during automated test
-        gSessionMonPhysical++;
+        atomic_fetch_add(&gSessionMonPhysical, 1);
     } else {
-        gSessionMonUntagged++;
+        atomic_fetch_add(&gSessionMonUntagged, 1);
         printf("  [SESSION_MON_UNTAGGED] type=%d f41=%lld f42=0x%llx f87=0x%llx\n",
                (int)type, (long long)f41, (unsigned long long)f42, (unsigned long long)f87);
         fflush(stdout);
@@ -65,12 +93,14 @@ static void *sessionMonThread(void *arg) {
                                           kCGEventTapOptionListenOnly, kbdMask,
                                           sessionMonCallback, NULL);
     if (!tapM && !tapK) return NULL;
-    gSessionMonRL = CFRunLoopGetCurrent();
+    CFRunLoopRef rl = CFRunLoopGetCurrent();
+    atomic_store(&gSessionMonRL, rl);
     CFRunLoopSourceRef srcM = tapM ? CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tapM, 0) : NULL;
     CFRunLoopSourceRef srcK = tapK ? CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tapK, 0) : NULL;
-    if (srcM) { CFRunLoopAddSource(gSessionMonRL, srcM, kCFRunLoopCommonModes); CGEventTapEnable(tapM, true); }
-    if (srcK) { CFRunLoopAddSource(gSessionMonRL, srcK, kCFRunLoopCommonModes); CGEventTapEnable(tapK, true); }
+    if (srcM) { CFRunLoopAddSource(rl, srcM, kCFRunLoopCommonModes); CGEventTapEnable(tapM, true); }
+    if (srcK) { CFRunLoopAddSource(rl, srcK, kCFRunLoopCommonModes); CGEventTapEnable(tapK, true); }
     CFRunLoopRun();
+    atomic_store(&gSessionMonRL, NULL);
     if (srcM) CFRelease(srcM);
     if (srcK) CFRelease(srcK);
     if (tapM) CFRelease(tapM);
@@ -363,11 +393,12 @@ static BOOL e2eFindWindowRect(pid_t pid, CGRect *outRect) {
 int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
     @autoreleasepool {
         if (logOutPath && logOutPath[0]) {
-            (void)freopen(logOutPath, "w", stdout);
-            (void)freopen(logOutPath, "a", stderr);
+            if (freopen(logOutPath, "w", stdout) != NULL) {
+                (void)dup2(fileno(stdout), fileno(stderr));
+            }
         }
         if (targetPid <= 0) {
-            fprintf(stderr, "Usage: SkyDriver --e2e-test <targetPid> [outPath]\n");
+            fprintf(stderr, "Usage: SkyPro --e2e-test <targetPid> [outPath]\n");
             return 2;
         }
         printf("E2E_TCC axTrusted=%d postAccess=%d senderPid=%d\n",
@@ -542,10 +573,20 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
             uint16_t keys[2] = {0x7B, 0x7C};
             for (int k = 0; k < 2; k++) {
                 CGEventRef d = CGEventCreateKeyboardEvent(s, keys[k], true);
-                CGEventSetFlags(d, 0); e2eApplyTag(d, SDE2ETagSetField); e2ePost(d, SDE2EPostHID, targetPid); CFRelease(d);
+                if (d) {
+                    CGEventSetFlags(d, 0);
+                    e2eApplyTag(d, SDE2ETagSetField);
+                    e2ePost(d, SDE2EPostHID, targetPid);
+                    CFRelease(d);
+                }
                 usleep(5000);
                 CGEventRef u = CGEventCreateKeyboardEvent(s, keys[k], false);
-                CGEventSetFlags(u, 0); e2eApplyTag(u, SDE2ETagSetField); e2ePost(u, SDE2EPostHID, targetPid); CFRelease(u);
+                if (u) {
+                    CGEventSetFlags(u, 0);
+                    e2eApplyTag(u, SDE2ETagSetField);
+                    e2ePost(u, SDE2EPostHID, targetPid);
+                    CFRelease(u);
+                }
                 usleep(5000);
             }
             if (s) CFRelease(s);
@@ -647,16 +688,18 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
             executed++;
         }
 
-        // [31] Session-layer interruption compatibility test (simulated loc=1 ListenOnly mouse monitor):
+        // [32] Session-layer interruption compatibility test (simulated loc=1 ListenOnly mouse monitor):
         // All tagged clicks/drags/scrolls must arrive at loc=1 carrying f42==kE2ESkyTag (0 untagged!),
         // while still arriving at the test target with f42==0 (verified by target log warn_f42==0!).
         {
             pthread_t monTh;
-            gSessionMonTagged = 0;
-            gSessionMonUntagged = 0;
+            atomic_store(&gE2EVHIDMouseDevID, e2eLookupVHIDPointingDevID());
+            atomic_store(&gSessionMonTagged, 0);
+            atomic_store(&gSessionMonUntagged, 0);
+            atomic_store(&gSessionMonPhysical, 0);
             pthread_create(&monTh, NULL, sessionMonThread, NULL);
             usleep(120000);
-            gSessionMonActive = 1;
+            atomic_store(&gSessionMonActive, 1);
             e2eMouseClick(ptPad1, kCGMouseButtonLeft, 1, SDE2EPostHID, SDE2ESrcPrivate, SDE2ETagSetField, targetPid, NO);
             e2eMouseClick(ptPad2, kCGMouseButtonLeft, 1, SDE2EPostHID, SDE2ESrcPrivate, SDE2ETagSetField, targetPid, NO);
             e2eMouseDrag(ptPad1, ptPad2, SDE2EPostHID, SDE2ESrcPrivate, SDE2ETagSetField, targetPid);
@@ -664,11 +707,14 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
             e2eKeyTap(53, 0, SDE2EPostHID, SDE2ESrcPrivate, SDE2ETagSetField, targetPid);
             e2eFlagsTap(56, 0, SDE2EPostHID, SDE2ESrcPrivate, SDE2ETagSetField, targetPid);
             usleep(120000);
-            gSessionMonActive = 0;
-            if (gSessionMonRL) CFRunLoopStop(gSessionMonRL);
+            atomic_store(&gSessionMonActive, 0);
+            CFRunLoopRef rl = atomic_load(&gSessionMonRL);
+            if (rl) CFRunLoopStop(rl);
             pthread_join(monTh, NULL);
             printf("E2E_SESSION_TUNNEL tagged=%d untagged=%d physicalIgnored=%d\n",
-                   gSessionMonTagged, gSessionMonUntagged, gSessionMonPhysical);
+                   atomic_load(&gSessionMonTagged),
+                   atomic_load(&gSessionMonUntagged),
+                   atomic_load(&gSessionMonPhysical));
             fflush(stdout);
             executed++;
         }

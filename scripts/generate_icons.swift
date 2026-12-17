@@ -1,5 +1,5 @@
 #!/usr/bin/env swift
-// generate_icons.swift — Deep-navy minimalist line-art "Pilot Flying a Plane" icon generator for SkyDriver
+// generate_icons.swift — Deep-navy minimalist line-art "Pilot Flying a Plane" icon generator for SkyPro
 import AppKit
 import CoreGraphics
 

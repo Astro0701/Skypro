@@ -1,5 +1,5 @@
 // sd_hid_keymap.h — macOS CGKeyCode (Carbon virtual keycode) -> USB HID Usage Page 0x07
-// Shared by Mode 2A (Karabiner VirtualHIDDevice) and Mode 2B (CH9329 Hardware USB HID).
+// Used by Mode 2 (Karabiner DriverKit VirtualHIDDevice).
 
 #ifndef SD_HID_KEYMAP_H
 #define SD_HID_KEYMAP_H
@@ -7,7 +7,7 @@
 #include <stdint.h>
 #include <CoreGraphics/CoreGraphics.h>
 
-// USB HID Keyboard modifier bitmask (same for USB Boot Keyboard, Karabiner, and CH9329)
+// USB HID Keyboard modifier bitmask (standard USB Boot Keyboard & Karabiner VirtualHID)
 #define SD_HID_MOD_LCTRL   (1u << 0)
 #define SD_HID_MOD_LSHIFT  (1u << 1)
 #define SD_HID_MOD_LALT    (1u << 2)

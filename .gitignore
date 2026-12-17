@@ -1,3 +1,4 @@
+SkyPro.app/
 SkyDriver.app/
 *.png
 !docs/assets/*.png
@@ -5,6 +6,9 @@ SkyDriver.app/
 *.jpeg
 *.log
 .DS_Store
+SkyProHIDBridge
 SkyDriverHIDBridge
 test_hid_protocols
 *.pkg
+__pycache__/
+*.pyc

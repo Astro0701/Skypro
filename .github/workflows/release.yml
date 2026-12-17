@@ -2,14 +2,16 @@ name: Build and Release
 
 on:
   push:
+    branches:
+      - main
     tags:
       - 'v*'
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build and attach the artifact to'
-        required: true
-        default: 'v3.3.4'
+        description: 'Release tag to build and attach the artifact to (optional)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -31,23 +33,43 @@ jobs:
           CODESIGN_ID: ""
         run: ./build.sh
 
+      - name: Run protocol & UUID socket tests
+        run: |
+          /usr/bin/clang -arch arm64 -O2 -Wall -Wextra -Isrc/common -framework CoreGraphics \
+            -o test_hid_protocols tests/test_hid_protocols.c
+          ./test_hid_protocols ./SkyProHIDBridge
+
       - name: Package
         id: package
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
-          ASSET="SkyDriver-${TAG}-macOS-arm64.zip"
-          ditto -c -k --keepParent SkyDriver.app "$ASSET"
-          codesign -dvvv SkyDriver.app 2>&1 || true
+          if [[ -n "${{ inputs.tag }}" ]]; then
+            VER="${{ inputs.tag }}"
+          elif [[ "${{ github.ref_type }}" == "tag" ]]; then
+            VER="${{ github.ref_name }}"
+          else
+            VER="dev-${GITHUB_SHA::7}"
+          fi
+          ASSET="SkyPro-${VER}-macOS-arm64.zip"
+          ditto -c -k --keepParent SkyPro.app "$ASSET"
+          codesign -dvvv SkyPro.app 2>&1 || true
           echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          echo "ver=$VER" >> "$GITHUB_OUTPUT"
           ls -lh "$ASSET"
 
-      - name: Publish release asset
+      - name: Upload macOS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SkyPro-macOS-arm64
+          path: ${{ steps.package.outputs.asset }}
+
+      - name: Publish release asset (on tag or explicit tag dispatch)
+        if: github.ref_type == 'tag' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          TAG="${{ inputs.tag || github.ref_name }}"
+          TAG="${{ steps.package.outputs.ver }}"
           ASSET="${{ steps.package.outputs.asset }}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "SkyDriver ${TAG}" --notes "SkyDriver ${TAG}"
+            gh release create "$TAG" --title "SkyPro ${TAG}" --notes "SkyPro ${TAG} — Apple Silicon macOS build"
           fi
           gh release upload "$TAG" "$ASSET" --clobber

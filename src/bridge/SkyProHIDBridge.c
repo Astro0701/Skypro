@@ -1,16 +1,18 @@
-// SkyDriverHIDBridge.c — Root helper daemon bridging SkyDriver.app <-> Karabiner-DriverKit-VirtualHIDDevice v9.0.0
+// SkyProHIDBridge.c — Root helper daemon bridging SkyPro.app <-> Karabiner-DriverKit-VirtualHIDDevice v9.0.0
 //
 // Why this bridge exists:
 //   Karabiner-VirtualHIDDevice-Daemon creates its Unix socket inside a root-only directory (0700):
 //     /Library/Application Support/org.pqrs/tmp/rootonly/karabiner_virtual_hid_device_service.sock
-//   SkyDriver.app runs as the logged-in user (needed for Screen Recording, Accessibility, GUI, WindowServer).
-//   SkyDriverHIDBridge runs as root (LaunchDaemon), keeps a persistent session + heartbeat with Karabiner,
-//   and exposes a low-latency local binary socket at /tmp/skydriver_vhid.sock for SkyDriver.app.
+//   SkyPro.app runs as the logged-in user (needed for Screen Recording, Accessibility, GUI, WindowServer).
+//   SkyProHIDBridge runs as root (LaunchDaemon), keeps a persistent session + heartbeat with Karabiner,
+//   and exposes a low-latency local binary socket at a randomized per-launch path recorded in
+//   /Library/Application Support/SkyPro/.vhid_endpoint for SkyPro.app.
 
 #include "sd_vhid_proto.h"
 
 #include <errno.h>
 #include <fcntl.h>
+#include <libgen.h>
 #include <poll.h>
 #include <pthread.h>
 #include <signal.h>
@@ -27,8 +29,13 @@
 #include <unistd.h>
 
 static const char *gKarabinerSockPath = SD_KARABINER_DEFAULT_SOCK;
-static const char *gBridgeSockPath    = SD_VHID_BRIDGE_DEFAULT_SOCK;
-static const char *gLogPath           = "/tmp/skydriver_hidbridge.log";
+static const char *gBridgeSockArg     = NULL;
+static const char *gEndpointFilePath  = NULL;
+static const char *gLogPathArg        = NULL;
+static char        gBridgeSockBuf[104];
+static char        gLogPathBuf[512];
+static const char *gBridgeSockPath    = gBridgeSockBuf;
+static const char *gLogPath           = gLogPathBuf;
 
 static volatile sig_atomic_t gRunning = 1;
 
@@ -48,20 +55,30 @@ static void blog(const char *fmt, ...) {
     char buf[1024];
     struct timeval tv;
     gettimeofday(&tv, NULL);
-    int n = snprintf(buf, sizeof(buf), "[%ld.%03d pid=%d] ",
-                     (long)tv.tv_sec, (int)(tv.tv_usec / 1000), (int)getpid());
-    va_list ap;
-    va_start(ap, fmt);
-    n += vsnprintf(buf + n, sizeof(buf) - (size_t)n - 2, fmt, ap);
-    va_end(ap);
-    if (n < 0) return;
-    if ((size_t)n > sizeof(buf) - 2) n = (int)sizeof(buf) - 2;
-    buf[n++] = '\n';
-    buf[n] = '\0';
+    int prefixLen = snprintf(buf, sizeof(buf) - 2, "[%ld.%03d pid=%d] ",
+                             (long)tv.tv_sec, (int)(tv.tv_usec / 1000), (int)getpid());
+    if (prefixLen < 0) return;
+    size_t pos = (size_t)prefixLen;
+    if (pos >= sizeof(buf) - 2) {
+        pos = sizeof(buf) - 2;
+    } else {
+        va_list ap;
+        va_start(ap, fmt);
+        int msgLen = vsnprintf(buf + pos, sizeof(buf) - 1 - pos, fmt, ap);
+        va_end(ap);
+        if (msgLen < 0) return;
+        if ((size_t)msgLen >= sizeof(buf) - 1 - pos) {
+            pos = sizeof(buf) - 2;
+        } else {
+            pos += (size_t)msgLen;
+        }
+    }
+    buf[pos++] = '\n';
+    buf[pos] = '\0';
 
     int fd = open(gLogPath, O_WRONLY | O_CREAT | O_APPEND, 0644);
     if (fd >= 0) {
-        (void)write(fd, buf, (size_t)n);
+        (void)write(fd, buf, pos);
         close(fd);
     }
 }
@@ -136,6 +153,18 @@ static int readExact(int fd, void *buf, size_t len) {
         got += (size_t)n;
     }
     return 1;
+}
+
+// Signal karabinerClientThread to tear down & reconnect after a write error
+// without closing gKFd out from under its active poll() call.
+// Must be called with gKLock held.
+static void kInvalidateStreamLocked(void) {
+    if (gKFd >= 0) {
+        (void)shutdown(gKFd, SHUT_RDWR);
+    }
+    gConnected     = 0;
+    gKbdReady      = 0;
+    gPointingReady = 0;
 }
 
 // Must be called with gKLock held
@@ -233,6 +262,12 @@ static void kResetStateLocked(void) {
 }
 
 static int kConnectToKarabiner(void) {
+    struct sockaddr_un addr;
+    if (strlen(gKarabinerSockPath) >= sizeof(addr.sun_path)) {
+        errno = ENAMETOOLONG;
+        return -1;
+    }
+
     int fd = socket(AF_UNIX, SOCK_STREAM, 0);
     if (fd < 0) return -1;
 
@@ -241,13 +276,14 @@ static int kConnectToKarabiner(void) {
     tv.tv_usec = 0;
     setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
 
-    struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, gKarabinerSockPath, sizeof(addr.sun_path) - 1);
+    memcpy(addr.sun_path, gKarabinerSockPath, strlen(gKarabinerSockPath) + 1);
 
     if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+        int saved = errno;
         close(fd);
+        errno = saved;
         return -1;
     }
     return fd;
@@ -314,7 +350,7 @@ static void *karabinerClientThread(void *arg) {
             if (now - lastHeartbeatMs >= 5000) {
                 lastHeartbeatMs = now;
                 pthread_mutex_lock(&gKLock);
-                int hbrc = kSendSimpleFrameLocked(SD_UDS_MSG_HEARTBEAT);
+                int hbrc = gConnected ? kSendSimpleFrameLocked(SD_UDS_MSG_HEARTBEAT) : -1;
                 pthread_mutex_unlock(&gKLock);
                 if (hbrc != 0) {
                     blog("karabiner heartbeat send failed");
@@ -323,11 +359,17 @@ static void *karabinerClientThread(void *arg) {
             }
 
             if (pr == 0) continue;
-            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                blog("karabiner socket closed (revents=0x%x)", pfd.revents);
+            if (pfd.revents & POLLNVAL) {
+                blog("karabiner socket invalid fd");
                 break;
             }
-            if (!(pfd.revents & POLLIN)) continue;
+            if (!(pfd.revents & POLLIN)) {
+                if (pfd.revents & (POLLERR | POLLHUP)) {
+                    blog("karabiner socket closed (revents=0x%x)", pfd.revents);
+                    break;
+                }
+                continue;
+            }
 
             uint8_t hdr[4];
             int rr = readExact(fd, hdr, sizeof(hdr));
@@ -350,12 +392,15 @@ static void *karabinerClientThread(void *arg) {
 
             uint8_t msgType = body[0];
             pthread_mutex_lock(&gKLock);
+            int writeErr = 0;
             switch (msgType) {
                 case SD_UDS_MSG_HEARTBEAT:
                 case SD_UDS_MSG_HEALTH_CHECK_RESPONSE:
                     break;
                 case SD_UDS_MSG_HEALTH_CHECK:
-                    (void)kSendSimpleFrameLocked(SD_UDS_MSG_HEALTH_CHECK_RESPONSE);
+                    if (kSendSimpleFrameLocked(SD_UDS_MSG_HEALTH_CHECK_RESPONSE) != 0) {
+                        writeErr = 1;
+                    }
                     break;
                 case SD_UDS_MSG_USER_DATA:
                     kApplyStatusPairsLocked(body + 1, bodySize - 1);
@@ -364,7 +409,9 @@ static void *karabinerClientThread(void *arg) {
                     if (bodySize >= 9) {
                         uint64_t rid = decodeBE64(body + 1);
                         kApplyStatusPairsLocked(body + 9, bodySize - 9);
-                        (void)kSendResponseLocked(rid, NULL, 0);
+                        if (kSendResponseLocked(rid, NULL, 0) != 0) {
+                            writeErr = 1;
+                        }
                     }
                     break;
                 case SD_UDS_MSG_RESPONSE:
@@ -376,6 +423,10 @@ static void *karabinerClientThread(void *arg) {
                     break;
             }
             pthread_mutex_unlock(&gKLock);
+            if (writeErr) {
+                blog("karabiner reply write failed; reconnecting");
+                break;
+            }
         }
 
         pthread_mutex_lock(&gKLock);
@@ -425,6 +476,7 @@ static void handleBridgeRequest(const SDBridgeRequest *req, SDBridgeReply *rep) 
                     ok = 1;
                 } else {
                     gReportsFailed++;
+                    kInvalidateStreamLocked();
                 }
             } else {
                 gReportsFailed++;
@@ -442,6 +494,7 @@ static void handleBridgeRequest(const SDBridgeRequest *req, SDBridgeReply *rep) 
                     ok = 1;
                 } else {
                     gReportsFailed++;
+                    kInvalidateStreamLocked();
                 }
             } else {
                 gReportsFailed++;
@@ -450,8 +503,12 @@ static void handleBridgeRequest(const SDBridgeRequest *req, SDBridgeReply *rep) 
         case SD_BRIDGE_OP_RESET:
             if (gKFd >= 0 && gConnected) {
                 int r1 = kSendKarabinerReqLocked(SD_KARABINER_REQ_KBD_RESET, NULL, 0);
-                int r2 = kSendKarabinerReqLocked(SD_KARABINER_REQ_POINTING_RESET, NULL, 0);
-                ok = (r1 == 0 && r2 == 0) ? 1 : 0;
+                int r2 = (r1 == 0) ? kSendKarabinerReqLocked(SD_KARABINER_REQ_POINTING_RESET, NULL, 0) : -1;
+                if (r1 == 0 && r2 == 0) {
+                    ok = 1;
+                } else {
+                    kInvalidateStreamLocked();
+                }
             }
             break;
         default:
@@ -468,26 +525,134 @@ static void handleSignal(int sig) {
     gRunning = 0;
 }
 
+static void ensureParentDir(const char *filePath, mode_t mode) {
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", filePath);
+    char *dir = dirname(tmp);
+    if (!dir || dir[0] == '\0' || strcmp(dir, "/") == 0 || strcmp(dir, ".") == 0) return;
+    (void)mkdir(dir, mode);
+}
+
+static void generateUUIDv4(char out[37]) {
+    uint8_t b[16];
+    arc4random_buf(b, sizeof(b));
+    b[6] = (uint8_t)((b[6] & 0x0Fu) | 0x40u);
+    b[8] = (uint8_t)((b[8] & 0x3Fu) | 0x80u);
+    snprintf(out, 37,
+             "%02x%02x%02x%02x-%02x%02x-%02x%02x-%02x%02x-%02x%02x%02x%02x%02x%02x",
+             b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7],
+             b[8], b[9], b[10], b[11], b[12], b[13], b[14], b[15]);
+}
+
+static void initLogPath(void) {
+    if (gLogPathArg && gLogPathArg[0]) {
+        snprintf(gLogPathBuf, sizeof(gLogPathBuf), "%s", gLogPathArg);
+        ensureParentDir(gLogPathBuf, 0700);
+        return;
+    }
+    char dirUuid[37], fileUuid[37];
+    generateUUIDv4(dirUuid);
+    generateUUIDv4(fileUuid);
+    if (geteuid() == 0) {
+        char logDir[512];
+        snprintf(logDir, sizeof(logDir), "/Library/Logs/%s", dirUuid);
+        (void)mkdir(logDir, 0700);
+        snprintf(gLogPathBuf, sizeof(gLogPathBuf), "%s/%s.log", logDir, fileUuid);
+        return;
+    }
+    const char *home = getenv("HOME");
+    if (home && home[0]) {
+        char logDir[512];
+        snprintf(logDir, sizeof(logDir), "%s/Library/Logs/%s", home, dirUuid);
+        (void)mkdir(logDir, 0700);
+        snprintf(gLogPathBuf, sizeof(gLogPathBuf), "%s/%s.log", logDir, fileUuid);
+    } else {
+        snprintf(gLogPathBuf, sizeof(gLogPathBuf), "/tmp/.%s.log", fileUuid);
+    }
+}
+
+static void generateRandomBridgeSockPath(char *out, size_t cap) {
+    char uuid[37];
+    generateUUIDv4(uuid);
+    snprintf(out, cap, "/tmp/.%s.sock", uuid);
+}
+
+static void cleanupStaleEndpointSocket(const char *endpointFile) {
+    if (!endpointFile || !endpointFile[0]) return;
+    int fd = open(endpointFile, O_RDONLY);
+    if (fd < 0) return;
+    char oldPath[128];
+    ssize_t n = read(fd, oldPath, sizeof(oldPath) - 1);
+    close(fd);
+    if (n <= 0) return;
+    oldPath[n] = '\0';
+    while (n > 0 && (oldPath[n - 1] == '\n' || oldPath[n - 1] == '\r' || oldPath[n - 1] == ' ')) {
+        oldPath[--n] = '\0';
+    }
+    if (strncmp(oldPath, "/tmp/.", 6) == 0 && strstr(oldPath, ".sock") != NULL && strstr(oldPath, "..") == NULL) {
+        unlink(oldPath);
+    }
+}
+
+static int publishEndpointFile(const char *endpointFile, const char *sockPath) {
+    if (!endpointFile || !endpointFile[0]) return 0;
+    ensureParentDir(endpointFile, 0755);
+    char tmpPath[540];
+    snprintf(tmpPath, sizeof(tmpPath), "%s.tmp.%d", endpointFile, (int)getpid());
+    int fd = open(tmpPath, O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    if (fd < 0) return -1;
+    char line[128];
+    int len = snprintf(line, sizeof(line), "%s\n", sockPath);
+    int wrc = (len > 0 && writeAll(fd, line, (size_t)len) == 0) ? 0 : -1;
+    close(fd);
+    if (wrc != 0) {
+        unlink(tmpPath);
+        return -1;
+    }
+    chmod(tmpPath, 0644);
+    if (rename(tmpPath, endpointFile) != 0) {
+        unlink(tmpPath);
+        return -1;
+    }
+    return 0;
+}
+
 int main(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--karabiner-sock") == 0 && i + 1 < argc) {
             gKarabinerSockPath = argv[++i];
         } else if (strcmp(argv[i], "--bridge-sock") == 0 && i + 1 < argc) {
-            gBridgeSockPath = argv[++i];
+            gBridgeSockArg = argv[++i];
+        } else if (strcmp(argv[i], "--endpoint-file") == 0 && i + 1 < argc) {
+            gEndpointFilePath = argv[++i];
         } else if (strcmp(argv[i], "--log") == 0 && i + 1 < argc) {
-            gLogPath = argv[++i];
+            gLogPathArg = argv[++i];
         } else if (strcmp(argv[i], "--help") == 0 || strcmp(argv[i], "-h") == 0) {
-            fprintf(stderr, "Usage: %s [--karabiner-sock PATH] [--bridge-sock PATH] [--log PATH]\n", argv[0]);
+            fprintf(stderr, "Usage: %s [--karabiner-sock PATH] [--bridge-sock PATH] [--endpoint-file PATH] [--log PATH]\n", argv[0]);
             return 0;
         }
+    }
+
+    initLogPath();
+
+    struct sockaddr_un addr;
+    if (gBridgeSockArg && gBridgeSockArg[0]) {
+        if (strlen(gBridgeSockArg) >= sizeof(addr.sun_path)) {
+            fprintf(stderr, "Bridge socket path too long: %s\n", gBridgeSockArg);
+            return 1;
+        }
+        snprintf(gBridgeSockBuf, sizeof(gBridgeSockBuf), "%s", gBridgeSockArg);
+    } else {
+        cleanupStaleEndpointSocket(gEndpointFilePath);
+        generateRandomBridgeSockPath(gBridgeSockBuf, sizeof(gBridgeSockBuf));
     }
 
     signal(SIGPIPE, SIG_IGN);
     signal(SIGINT, handleSignal);
     signal(SIGTERM, handleSignal);
 
-    blog("SkyDriverHIDBridge starting (euid=%d karabiner=%s bridge=%s)",
-         (int)geteuid(), gKarabinerSockPath, gBridgeSockPath);
+    blog("SkyProHIDBridge starting (euid=%d karabiner=%s bridge=%s endpoint=%s)",
+         (int)geteuid(), gKarabinerSockPath, gBridgeSockPath, gEndpointFilePath ? gEndpointFilePath : "(none)");
 
     unlink(gBridgeSockPath);
     int listenFd = socket(AF_UNIX, SOCK_STREAM, 0);
@@ -495,10 +660,9 @@ int main(int argc, char **argv) {
         blog("bridge socket() failed: %s", strerror(errno));
         return 1;
     }
-    struct sockaddr_un addr;
     memset(&addr, 0, sizeof(addr));
     addr.sun_family = AF_UNIX;
-    strncpy(addr.sun_path, gBridgeSockPath, sizeof(addr.sun_path) - 1);
+    memcpy(addr.sun_path, gBridgeSockPath, strlen(gBridgeSockPath) + 1);
     if (bind(listenFd, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
         blog("bridge bind(%s) failed: %s", gBridgeSockPath, strerror(errno));
         close(listenFd);
@@ -510,6 +674,9 @@ int main(int argc, char **argv) {
         close(listenFd);
         unlink(gBridgeSockPath);
         return 1;
+    }
+    if (publishEndpointFile(gEndpointFilePath, gBridgeSockPath) != 0) {
+        blog("warning: failed to write endpoint file %s: %s", gEndpointFilePath, strerror(errno));
     }
     blog("bridge listening on %s (mode 0666)", gBridgeSockPath);
 
@@ -573,11 +740,13 @@ int main(int argc, char **argv) {
         for (int k = 1; k < nfds; k++) {
             int slot = slotMap[k];
             if (slot < 0) continue;
-            if (pfds[k].revents & (POLLERR | POLLHUP | POLLNVAL)) {
-                close(clients[slot]);
+
+            if (pfds[k].revents & POLLNVAL) {
                 clients[slot] = -1;
                 continue;
             }
+
+            // Drain POLLIN before checking POLLHUP so half-closed clients don't lose buffered requests.
             if (pfds[k].revents & POLLIN) {
                 SDBridgeRequest req;
                 int rr = readExact(clients[slot], &req, sizeof(req));
@@ -591,17 +760,24 @@ int main(int argc, char **argv) {
                 if (writeAll(clients[slot], &rep, sizeof(rep)) != 0) {
                     close(clients[slot]);
                     clients[slot] = -1;
+                    continue;
                 }
+            } else if (pfds[k].revents & (POLLERR | POLLHUP)) {
+                close(clients[slot]);
+                clients[slot] = -1;
             }
         }
     }
 
-    blog("SkyDriverHIDBridge shutting down");
+    blog("SkyProHIDBridge shutting down");
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (clients[i] >= 0) close(clients[i]);
     }
     close(listenFd);
     unlink(gBridgeSockPath);
+    if (!gBridgeSockArg && gEndpointFilePath && gEndpointFilePath[0]) {
+        unlink(gEndpointFilePath);
+    }
     pthread_join(kth, NULL);
     return 0;
 }

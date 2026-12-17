@@ -1,5 +1,5 @@
 // sd_vhid_proto.h — Exact Karabiner-DriverKit-VirtualHIDDevice v9.0.0 wire ABI
-// and SkyDriver <-> SkyDriverHIDBridge local Unix socket protocol.
+// and SkyPro <-> SkyProHIDBridge local Unix socket protocol.
 //
 // Verified against pqrs-org/Karabiner-DriverKit-VirtualHIDDevice v9.0.0:
 //   client_protocol_version = 7 (uint16_t LE)
@@ -15,8 +15,6 @@
 
 #define SD_KARABINER_DEFAULT_SOCK \
     "/Library/Application Support/org.pqrs/tmp/rootonly/karabiner_virtual_hid_device_service.sock"
-
-#define SD_VHID_BRIDGE_DEFAULT_SOCK "/tmp/skydriver_vhid.sock"
 
 #define SD_KARABINER_CLIENT_PROTOCOL_VERSION ((uint16_t)7)
 
@@ -48,11 +46,11 @@ enum {
 
 // pqrs::karabiner::driverkit::virtual_hid_device_service::response
 enum {
-    SD_KARABINER_RESP_NONE                      = 0,
-    SD_KARABINER_RESP_DRIVER_ACTIVATED          = 1,
-    SD_KARABINER_RESP_DRIVER_CONNECTED          = 2,
-    SD_KARABINER_RESP_DRIVER_VERSION_MISMATCHED = 3,
-    SD_KARABINER_RESP_VIRTUAL_HID_KBD_READY     = 4,
+    SD_KARABINER_RESP_NONE                       = 0,
+    SD_KARABINER_RESP_DRIVER_ACTIVATED           = 1,
+    SD_KARABINER_RESP_DRIVER_CONNECTED           = 2,
+    SD_KARABINER_RESP_DRIVER_VERSION_MISMATCHED  = 3,
+    SD_KARABINER_RESP_VIRTUAL_HID_KBD_READY      = 4,
     SD_KARABINER_RESP_VIRTUAL_HID_POINTING_READY = 5,
 };
 
@@ -63,11 +61,11 @@ typedef struct __attribute__((packed)) {
 } SDKarabinerKbdParams;
 
 typedef struct __attribute__((packed)) {
-    uint32_t buttons;         // bit 0 = left, bit 1 = right, bit 2 = middle
-    int8_t   x;               // relative delta [-127..127]
-    int8_t   y;               // relative delta [-127..127]
-    int8_t   vertical_wheel;  // relative vertical wheel
-    int8_t   horizontal_wheel;// relative horizontal wheel
+    uint32_t buttons;          // bit 0 = left, bit 1 = right, bit 2 = middle
+    int8_t   x;                // relative delta [-127..127]
+    int8_t   y;                // relative delta [-127..127]
+    int8_t   vertical_wheel;   // relative vertical wheel
+    int8_t   horizontal_wheel; // relative horizontal wheel
 } SDKarabinerPointingInput;
 
 typedef struct __attribute__((packed)) {
@@ -82,7 +80,7 @@ _Static_assert(sizeof(SDKarabinerPointingInput) == 8, "Karabiner pointing_input 
 _Static_assert(sizeof(SDKarabinerKeyboardInput) == 67, "Karabiner keyboard_input must be 67 bytes");
 
 // ============================================================
-// SkyDriver <-> SkyDriverHIDBridge local IPC protocol
+// SkyPro <-> SkyProHIDBridge local IPC protocol
 // ============================================================
 #define SD_BRIDGE_MAGIC 0x53445648u // 'SDVH'
 

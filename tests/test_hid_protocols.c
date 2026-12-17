@@ -1,12 +1,12 @@
 // test_hid_protocols.c — Automated unit + live loopback integration test suite
 // Verifies:
 //   1) macOS CGKeyCode -> USB HID Usage Page 0x07 mapping
-//   2) CH9329 exact packet framing, checksums, coordinate scaling, and live PTY loopback
-//   3) SkyDriverHIDBridge <-> Mock Karabiner v9.0.0 unix_domain_stream live socket loopback
+//   2) SkyProHIDBridge <-> Mock Karabiner v9.0.0 unix_domain_stream live socket loopback
+//      (explicit socket: status, pointing, keyboard, reset, invalid magic, half-close handling)
+//   3) SkyProHIDBridge randomized per-launch socket generation + endpoint discovery + clean shutdown
 
 #include "sd_hid_keymap.h"
 #include "sd_vhid_proto.h"
-#include "sd_ch9329.h"
 
 #include <assert.h>
 #include <errno.h>
@@ -18,10 +18,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
-#include <util.h>
 
 static int writeAll(int fd, const void *buf, size_t len) {
     const uint8_t *p = (const uint8_t *)buf;
@@ -87,135 +87,7 @@ static void test_keymap(void) {
     printf("[PASS] Test 1: macOS CGKeyCode -> USB HID keymap\n");
 }
 
-// ---------------- Test 2: CH9329 Framing + Live PTY Loopback ----------------
-typedef struct {
-    int masterFd;
-    volatile int sawGetInfo;
-    volatile int sawAbsMouse;
-    volatile int sawRelMouse;
-    volatile int sawKeyboard;
-    volatile int stop;
-} MockCH9329State;
-
-static void *mockCH9329Thread(void *arg) {
-    MockCH9329State *st = (MockCH9329State *)arg;
-    uint8_t rx[256];
-    size_t got = 0;
-    while (!st->stop) {
-        struct pollfd pfd = { st->masterFd, POLLIN, 0 };
-        if (poll(&pfd, 1, 50) <= 0) continue;
-        ssize_t n = read(st->masterFd, rx + got, sizeof(rx) - got);
-        if (n <= 0) continue;
-        got += (size_t)n;
-        // Parse frames
-        size_t pos = 0;
-        while (pos + 6 <= got) {
-            if (rx[pos] != 0x57 || rx[pos + 1] != 0xAB) { pos++; continue; }
-            uint8_t cmd = rx[pos + 3];
-            uint8_t dlen = rx[pos + 4];
-            size_t flen = 5u + dlen + 1u;
-            if (pos + flen > got) break;
-            uint32_t sum = 0;
-            for (size_t i = pos; i < pos + flen - 1; i++) sum += rx[i];
-            assert((uint8_t)(sum & 0xFF) == rx[pos + flen - 1]);
-
-            if (cmd == SD_CH9329_CMD_GET_INFO && dlen == 0) {
-                st->sawGetInfo = 1;
-                uint8_t infoData[8] = { 0x30, 0x01, 0x02, 0, 0, 0, 0, 0 };
-                uint8_t resp[32];
-                size_t rlen = sd_ch9329_build_frame(0x81, infoData, 8, resp, sizeof(resp));
-                (void)writeAll(st->masterFd, resp, rlen);
-            } else if (cmd == SD_CH9329_CMD_SEND_MOUSE_ABS && dlen == 7) {
-                const uint8_t *d = rx + pos + 5;
-                assert(d[0] == 0x02);
-                assert(d[1] == SD_CH9329_BTN_LEFT);
-                uint16_t ax = (uint16_t)d[2] | ((uint16_t)d[3] << 8);
-                uint16_t ay = (uint16_t)d[4] | ((uint16_t)d[5] << 8);
-                assert(ax == 2048 && ay == 1024);
-                assert((int8_t)d[6] == 0);
-                st->sawAbsMouse = 1;
-            } else if (cmd == SD_CH9329_CMD_SEND_MOUSE_REL && dlen == 5) {
-                const uint8_t *d = rx + pos + 5;
-                assert(d[0] == 0x01);
-                assert((int8_t)d[2] == 10);
-                assert((int8_t)d[3] == -10);
-                assert((int8_t)d[4] == -2);
-                st->sawRelMouse = 1;
-            } else if (cmd == SD_CH9329_CMD_SEND_KEYBOARD && dlen == 8) {
-                const uint8_t *d = rx + pos + 5;
-                assert(d[0] == SD_HID_MOD_LGUI);
-                assert(d[1] == 0x00);
-                assert(d[2] == 0x0B); // 'h'
-                assert(d[3] == 0x00);
-                st->sawKeyboard = 1;
-            }
-            pos += flen;
-        }
-        if (pos > 0) {
-            memmove(rx, rx + pos, got - pos);
-            got -= pos;
-        }
-    }
-    return NULL;
-}
-
-static void test_ch9329(void) {
-    // 1) Pure frame & checksum test
-    uint8_t kdata[8] = { 0, 0, 0x0B, 0, 0, 0, 0, 0 };
-    uint8_t frame[32];
-    size_t flen = sd_ch9329_build_frame(SD_CH9329_CMD_SEND_KEYBOARD, kdata, 8, frame, sizeof(frame));
-    assert(flen == 14);
-    assert(frame[0] == 0x57 && frame[1] == 0xAB && frame[2] == 0x00 && frame[3] == 0x02 && frame[4] == 0x08);
-    uint8_t expectedSum = (uint8_t)((0x57 + 0xAB + 0x00 + 0x02 + 0x08 + 0x0B) & 0xFF);
-    assert(frame[13] == expectedSum);
-
-    // 2) Coordinate scaling test
-    uint16_t ax = 0, ay = 0;
-    sd_ch9329_screen_to_abs(0, 0, 1728, 1117, &ax, &ay);
-    assert(ax == 0 && ay == 0);
-    sd_ch9329_screen_to_abs(864, 558.5, 1728, 1117, &ax, &ay);
-    assert(ax == 2048 && ay == 2048);
-    sd_ch9329_screen_to_abs(2000, 2000, 1728, 1117, &ax, &ay);
-    assert(ax == 4095 && ay == 4095);
-
-    // 3) Live PTY loopback test
-    int mfd = -1, sfd = -1;
-    char slaveName[128] = {0};
-    assert(openpty(&mfd, &sfd, slaveName, NULL, NULL) == 0);
-    close(sfd); // sd_ch9329_open will open slaveName itself
-
-    MockCH9329State st;
-    memset(&st, 0, sizeof(st));
-    st.masterFd = mfd;
-    pthread_t th;
-    assert(pthread_create(&th, NULL, mockCH9329Thread, &st) == 0);
-
-    SDCH9329Context ctx;
-    sd_ch9329_init(&ctx);
-    assert(sd_ch9329_open(&ctx, slaveName, 9600) == 0);
-
-    uint8_t ver = 0, usb = 0, led = 0;
-    assert(sd_ch9329_get_info(&ctx, 500, &ver, &usb, &led) == 0);
-    assert(ver == 0x30 && usb == 0x01 && led == 0x02);
-
-    assert(sd_ch9329_send_mouse_abs(&ctx, SD_CH9329_BTN_LEFT, 2048, 1024, 0) == 0);
-    assert(sd_ch9329_send_mouse_rel(&ctx, 0, 10, -10, -2) == 0);
-    uint8_t keys6[6] = { 0x0B, 0, 0, 0, 0, 0 };
-    assert(sd_ch9329_send_keyboard(&ctx, SD_HID_MOD_LGUI, keys6) == 0);
-
-    for (int i = 0; i < 40 && !(st.sawAbsMouse && st.sawRelMouse && st.sawKeyboard); i++) {
-        usleep(10000);
-    }
-    assert(st.sawGetInfo && st.sawAbsMouse && st.sawRelMouse && st.sawKeyboard);
-
-    st.stop = 1;
-    pthread_join(th, NULL);
-    sd_ch9329_destroy(&ctx);
-    close(mfd);
-    printf("[PASS] Test 2: CH9329 framing, checksum, scaling, and live PTY loopback\n");
-}
-
-// ---------------- Test 3: SkyDriverHIDBridge <-> Mock Karabiner v9 Server ----------------
+// ---------------- Mock Karabiner v9 Server ----------------
 typedef struct {
     int listenFd;
     volatile int sawKbdInit;
@@ -223,6 +95,8 @@ typedef struct {
     volatile int sawStatusAck;
     volatile int sawPointingReport;
     volatile int sawKeyboardReport;
+    volatile int sawKbdReset;
+    volatile int sawPtrReset;
     volatile int stop;
 } MockKarabinerState;
 
@@ -233,7 +107,6 @@ static void *mockKarabinerServerThread(void *arg) {
     int cfd = accept(st->listenFd, NULL, NULL);
     if (cfd < 0) return NULL;
 
-    // Immediately push server request status (activated=1, connected=1, kbd_ready=1, pointing_ready=1)
     uint8_t statusPairs[8] = {
         SD_KARABINER_RESP_DRIVER_ACTIVATED, 1,
         SD_KARABINER_RESP_DRIVER_CONNECTED, 1,
@@ -292,9 +165,14 @@ static void *mockKarabinerServerThread(void *arg) {
                 memcpy(&ki, payload, sizeof(ki));
                 assert(ki.report_id == 1 && ki.modifiers == SD_HID_MOD_LGUI && ki.reserved == 0 && ki.keys[0] == 0x06);
                 st->sawKeyboardReport = 1;
+            } else if (reqType == SD_KARABINER_REQ_KBD_RESET) {
+                assert(plen == 0);
+                st->sawKbdReset = 1;
+            } else if (reqType == SD_KARABINER_REQ_POINTING_RESET) {
+                assert(plen == 0);
+                st->sawPtrReset = 1;
             }
 
-            // Send empty response frame acknowledging client request
             uint8_t ack[13];
             encBE32(ack, 9);
             ack[4] = SD_UDS_MSG_RESPONSE;
@@ -306,14 +184,29 @@ static void *mockKarabinerServerThread(void *arg) {
     return NULL;
 }
 
+static int connectUnixWithRetry(const char *path) {
+    for (int i = 0; i < 40; i++) {
+        int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+        if (fd < 0) return -1;
+        struct sockaddr_un addr;
+        memset(&addr, 0, sizeof(addr));
+        addr.sun_family = AF_UNIX;
+        strncpy(addr.sun_path, path, sizeof(addr.sun_path) - 1);
+        if (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0) return fd;
+        close(fd);
+        usleep(50000);
+    }
+    return -1;
+}
+
+// ---------------- Test 2: Explicit Bridge Socket Loopback ----------------
 static void test_karabiner_bridge_loopback(const char *bridgeBin) {
-    char ksock[100], bsock[100], blog[100];
-    snprintf(ksock, sizeof(ksock), "/tmp/sd_mock_karabiner_%d.sock", (int)getpid());
-    snprintf(bsock, sizeof(bsock), "/tmp/sd_mock_bridge_%d.sock", (int)getpid());
-    snprintf(blog,  sizeof(blog),  "/tmp/sd_mock_bridge_%d.log", (int)getpid());
-    unlink(ksock);
-    unlink(bsock);
-    unlink(blog);
+    char ksock[100], bsock[100], epfile[100], blog[100];
+    snprintf(ksock,  sizeof(ksock),  "/tmp/sp_mock_karabiner_%d.sock", (int)getpid());
+    snprintf(bsock,  sizeof(bsock),  "/tmp/sp_mock_bridge_%d.sock", (int)getpid());
+    snprintf(epfile, sizeof(epfile), "/tmp/sp_mock_ep_%d.txt", (int)getpid());
+    snprintf(blog,   sizeof(blog),   "/tmp/sp_mock_bridge_%d.log", (int)getpid());
+    unlink(ksock); unlink(bsock); unlink(epfile); unlink(blog);
 
     int lfd = socket(AF_UNIX, SOCK_STREAM, 0);
     assert(lfd >= 0);
@@ -336,27 +229,15 @@ static void test_karabiner_bridge_loopback(const char *bridgeBin) {
         execl(bridgeBin, bridgeBin,
               "--karabiner-sock", ksock,
               "--bridge-sock", bsock,
+              "--endpoint-file", epfile,
               "--log", blog,
               (char *)NULL);
         _exit(127);
     }
 
-    // Connect to SkyDriverHIDBridge once ready
-    int bfd = -1;
-    for (int i = 0; i < 40; i++) {
-        bfd = socket(AF_UNIX, SOCK_STREAM, 0);
-        struct sockaddr_un baddr;
-        memset(&baddr, 0, sizeof(baddr));
-        baddr.sun_family = AF_UNIX;
-        strncpy(baddr.sun_path, bsock, sizeof(baddr.sun_path) - 1);
-        if (connect(bfd, (struct sockaddr *)&baddr, sizeof(baddr)) == 0) break;
-        close(bfd);
-        bfd = -1;
-        usleep(50000);
-    }
+    int bfd = connectUnixWithRetry(bsock);
     assert(bfd >= 0);
 
-    // Wait for status to reflect kbd_ready && pointing_ready
     SDBridgeReply rep;
     memset(&rep, 0, sizeof(rep));
     for (int i = 0; i < 40; i++) {
@@ -372,7 +253,7 @@ static void test_karabiner_bridge_loopback(const char *bridgeBin) {
     assert(rep.ok == 1 && rep.connected == 1 && rep.driver_activated == 1 &&
            rep.driver_connected == 1 && rep.kbd_ready == 1 && rep.pointing_ready == 1);
 
-    // Send pointing report
+    // Pointing report
     SDBridgeRequest preq;
     memset(&preq, 0, sizeof(preq));
     preq.magic = SD_BRIDGE_MAGIC;
@@ -385,22 +266,47 @@ static void test_karabiner_bridge_loopback(const char *bridgeBin) {
     assert(readExact(bfd, &rep, sizeof(rep)) == 0);
     assert(rep.ok == 1);
 
-    // Send keyboard report (Cmd+C)
+    // Keyboard report
     SDBridgeRequest kreq;
     memset(&kreq, 0, sizeof(kreq));
     kreq.magic = SD_BRIDGE_MAGIC;
     kreq.op = SD_BRIDGE_OP_KEYBOARD;
     kreq.payload.keyboard.report_id = 1;
     kreq.payload.keyboard.modifiers = SD_HID_MOD_LGUI;
-    kreq.payload.keyboard.keys[0] = 0x06; // C
+    kreq.payload.keyboard.keys[0] = 0x06;
     assert(writeAll(bfd, &kreq, sizeof(kreq)) == 0);
     assert(readExact(bfd, &rep, sizeof(rep)) == 0);
     assert(rep.ok == 1 && rep.reports_sent >= 2);
 
-    for (int i = 0; i < 40 && !(mst.sawPointingReport && mst.sawKeyboardReport && mst.sawStatusAck); i++) {
+    // Invalid magic rejected without disconnecting
+    SDBridgeRequest badReq;
+    memset(&badReq, 0, sizeof(badReq));
+    badReq.magic = 0xDEADBEEFu;
+    badReq.op = SD_BRIDGE_OP_STATUS;
+    assert(writeAll(bfd, &badReq, sizeof(badReq)) == 0);
+    assert(readExact(bfd, &rep, sizeof(rep)) == 0);
+    assert(rep.magic == SD_BRIDGE_MAGIC && rep.ok == 0);
+
+    // Half-closed client RESET test
+    int hfd = connectUnixWithRetry(bsock);
+    assert(hfd >= 0);
+    SDBridgeRequest rreq;
+    memset(&rreq, 0, sizeof(rreq));
+    rreq.magic = SD_BRIDGE_MAGIC;
+    rreq.op = SD_BRIDGE_OP_RESET;
+    assert(writeAll(hfd, &rreq, sizeof(rreq)) == 0);
+    shutdown(hfd, SHUT_WR);
+    assert(readExact(hfd, &rep, sizeof(rep)) == 0);
+    assert(rep.magic == SD_BRIDGE_MAGIC && rep.ok == 1);
+    close(hfd);
+
+    for (int i = 0; i < 40 && !(mst.sawPointingReport && mst.sawKeyboardReport &&
+                                mst.sawStatusAck && mst.sawKbdReset && mst.sawPtrReset); i++) {
         usleep(10000);
     }
-    assert(mst.sawKbdInit && mst.sawPtrInit && mst.sawStatusAck && mst.sawPointingReport && mst.sawKeyboardReport);
+    assert(mst.sawKbdInit && mst.sawPtrInit && mst.sawStatusAck &&
+           mst.sawPointingReport && mst.sawKeyboardReport &&
+           mst.sawKbdReset && mst.sawPtrReset);
 
     close(bfd);
     kill(cpid, SIGTERM);
@@ -409,17 +315,90 @@ static void test_karabiner_bridge_loopback(const char *bridgeBin) {
     mst.stop = 1;
     pthread_join(sth, NULL);
     close(lfd);
-    unlink(ksock);
-    unlink(bsock);
+    unlink(ksock); unlink(bsock); unlink(epfile); unlink(blog);
+    printf("[PASS] Test 2: SkyProHIDBridge <-> Mock Karabiner v9.0.0 live socket loopback\n");
+}
+
+// ---------------- Test 3: Randomized Per-Launch Bridge Socket & Endpoint Discovery ----------------
+static void test_randomized_bridge_socket(const char *bridgeBin) {
+    char ksock[100], epfile[100], blog[100];
+    snprintf(ksock,  sizeof(ksock),  "/tmp/sp_rand_k_%d.sock", (int)getpid());
+    snprintf(epfile, sizeof(epfile), "/tmp/sp_rand_ep_%d.txt", (int)getpid());
+    snprintf(blog,   sizeof(blog),   "/tmp/sp_rand_b_%d.log", (int)getpid());
+    unlink(ksock); unlink(epfile); unlink(blog);
+
+    char sockPath1[128] = {0}, sockPath2[128] = {0};
+    for (int run = 0; run < 2; run++) {
+        pid_t cpid = fork();
+        assert(cpid >= 0);
+        if (cpid == 0) {
+            execl(bridgeBin, bridgeBin,
+                  "--karabiner-sock", ksock,
+                  "--endpoint-file", epfile,
+                  "--log", blog,
+                  (char *)NULL);
+            _exit(127);
+        }
+
+        // Wait for endpoint file to appear
+        char discovered[128] = {0};
+        for (int i = 0; i < 40; i++) {
+            int fd = open(epfile, O_RDONLY);
+            if (fd >= 0) {
+                ssize_t n = read(fd, discovered, sizeof(discovered) - 1);
+                close(fd);
+                if (n > 0) {
+                    discovered[n] = '\0';
+                    while (n > 0 && (discovered[n - 1] == '\n' || discovered[n - 1] == '\r')) discovered[--n] = '\0';
+                    if (discovered[0] == '/') break;
+                }
+            }
+            usleep(50000);
+        }
+        // Verify strict UUIDv4 hidden socket path: /tmp/.xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx.sock (47 chars)
+        assert(strncmp(discovered, "/tmp/.", 6) == 0);
+        assert(strlen(discovered) == 47);
+        assert(strcmp(discovered + 42, ".sock") == 0);
+        assert(strstr(discovered, "sky") == NULL && strstr(discovered, "Sky") == NULL && strstr(discovered, "hid") == NULL);
+
+        // Verify live STATUS request works on discovered randomized socket
+        int bfd = connectUnixWithRetry(discovered);
+        assert(bfd >= 0);
+        SDBridgeRequest req;
+        SDBridgeReply rep;
+        memset(&req, 0, sizeof(req));
+        req.magic = SD_BRIDGE_MAGIC;
+        req.op = SD_BRIDGE_OP_STATUS;
+        assert(writeAll(bfd, &req, sizeof(req)) == 0);
+        assert(readExact(bfd, &rep, sizeof(rep)) == 0);
+        assert(rep.magic == SD_BRIDGE_MAGIC && rep.ok == 1);
+        close(bfd);
+
+        if (run == 0) snprintf(sockPath1, sizeof(sockPath1), "%s", discovered);
+        else          snprintf(sockPath2, sizeof(sockPath2), "%s", discovered);
+
+        kill(cpid, SIGTERM);
+        int ws = 0;
+        waitpid(cpid, &ws, 0);
+
+        // Verify both randomized socket and endpoint file were cleaned up on exit
+        struct stat st;
+        assert(stat(discovered, &st) != 0);
+        assert(stat(epfile, &st) != 0);
+    }
+
+    // Two launches MUST produce distinct randomized socket paths
+    assert(strcmp(sockPath1, sockPath2) != 0);
     unlink(blog);
-    printf("[PASS] Test 3: SkyDriverHIDBridge <-> Mock Karabiner v9.0.0 live socket loopback\n");
+    printf("[PASS] Test 3: Randomized per-launch bridge socket (%s != %s) & clean teardown\n",
+           sockPath1, sockPath2);
 }
 
 int main(int argc, char **argv) {
-    const char *bridgeBin = (argc > 1) ? argv[1] : "./SkyDriverHIDBridge";
+    const char *bridgeBin = (argc > 1) ? argv[1] : "./SkyProHIDBridge";
     test_keymap();
-    test_ch9329();
     test_karabiner_bridge_loopback(bridgeBin);
-    printf("ALL HID PROTOCOL & LOOPBACK TESTS PASSED!\n");
+    test_randomized_bridge_socket(bridgeBin);
+    printf("ALL SKYPRO HID PROTOCOL & RANDOMIZED SOCKET TESTS PASSED!\n");
     return 0;
 }

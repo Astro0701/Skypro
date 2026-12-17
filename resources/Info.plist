@@ -5,23 +5,23 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>SkyDriver</string>
+	<string>SkyPro</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.skydriver.app</string>
+	<string>com.skypro.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>SkyDriver</string>
+	<string>SkyPro</string>
 	<key>CFBundleDisplayName</key>
-	<string>SkyDriver</string>
+	<string>SkyPro</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>3.3.4</string>
+	<string>3.4.0</string>
 	<key>CFBundleVersion</key>
-	<string>334</string>
+	<string>340</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>13.0</string>
 	<key>LSUIElement</key>
@@ -31,8 +31,8 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>SkyDriver 需要辅助功能权限以安装全局键鼠事件改写 Tap。</string>
+	<string>SkyPro requires Accessibility permission to intercept synthetic input and relay it through the Kernel Virtual HID driver.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>SkyDriver 需要屏幕录制权限以通过 SkyLight 抓取目标窗口真实像素。</string>
+	<string>SkyPro requires Screen Recording permission to mirror capture-protected windows via SkyLight.</string>
 </dict>
 </plist>
