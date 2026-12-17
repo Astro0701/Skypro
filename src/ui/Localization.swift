@@ -75,7 +75,7 @@ final class L10n: ObservableObject {
 enum AppVersion {
     static var current: String {
         (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.0.1"
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? "0.0.2"
     }
 
     static func normalized(_ raw: String) -> String {
