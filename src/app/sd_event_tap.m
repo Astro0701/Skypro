@@ -20,8 +20,6 @@ static pthread_mutex_t gTapStateLock    = PTHREAD_MUTEX_INITIALIZER;
 static CFMachPortRef   gTapHID          = NULL;
 static CFMachPortRef   gTapSession      = NULL;
 static CFMachPortRef   gTapAnnotated    = NULL;
-static CFMachPortRef   gTapMoveTunnel   = NULL;
-static CFMachPortRef   gTapMoveStrip    = NULL;
 static _Atomic int     gHasAnnotatedTap = 0;
 
 static int gLastUnicodeKeyCode = -1; // EventTap thread only
@@ -60,15 +58,10 @@ void sdSyncPrerequisitesState(BOOL allReady) {
 }
 
 BOOL sdEventTapSetMoveTunnelEnabled(BOOL enabled) {
-    BOOL ok = NO;
-    pthread_mutex_lock(&gTapStateLock);
-    if (gTapMoveTunnel && gTapMoveStrip) {
-        CGEventTapEnable(gTapMoveTunnel, enabled ? true : false);
-        CGEventTapEnable(gTapMoveStrip,  enabled ? true : false);
-        ok = YES;
-    }
-    pthread_mutex_unlock(&gTapStateLock);
-    return ok;
+    // kCGEventMouseMoved is now handled natively by gTapHID / gTapSession / gTapAnnotated
+    // so synthetic MouseMoved events never leak and VHID nudges are automatically f42-tunneled.
+    (void)enabled;
+    return atomic_load(&gTapReady) ? YES : NO;
 }
 
 void sdEventTapHealthCheck(void) {
@@ -183,28 +176,6 @@ static void sdNormalizePassthroughEvent(CGEventRef ev, CGEventType type) {
 static void sdSetCarryF42(int64_t f42) {
     atomic_store_explicit(&gCarryF42, f42, memory_order_release);
     atomic_store_explicit(&gCarryF42ExpireUsec, sdNowUsec() + 450000ULL, memory_order_release);
-}
-
-// On-demand MouseMoved tunnel (disabled 99.999% of the time; zero 200Hz overhead)
-static CGEventRef moveTunnelCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
-    (void)proxy;
-    if (type != kCGEventMouseMoved) return event;
-    intptr_t tapId = (intptr_t)refcon; // 10=HID stamp, 11=Annotated strip
-    int64_t f41 = CGEventGetIntegerValueField(event, 41);
-    if (f41 != 0) return event;
-    int64_t f42 = CGEventGetIntegerValueField(event, 42);
-    int64_t f87 = CGEventGetIntegerValueField(event, 87);
-    uint64_t expire = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
-    int64_t  carry  = atomic_load_explicit(&gCarryF42, memory_order_acquire);
-    int64_t  vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
-    if (tapId == 10 && f42 == 0 && carry != 0 && sdNowUsec() < expire) {
-        if (vhidMouse != 0 && f87 == vhidMouse) {
-            sdSetF42(event, carry);
-        }
-    } else if (tapId == 11 && f42 != 0 && f42 == carry) {
-        sdClearOnlyF42(event);
-    }
-    return event;
 }
 
 static int buildRelayItemFromCGEvent(CGEventType type, CGEventRef ev, SDRelayItem *out) {
@@ -556,6 +527,7 @@ static void *eventTapThread(void *arg) {
     sdElevateRealtimeThread(5.0, 0.25, 1.0);
 
     const CGEventMask mask =
+        CGEventMaskBit(kCGEventMouseMoved)         |
         CGEventMaskBit(kCGEventLeftMouseDown)      |
         CGEventMaskBit(kCGEventLeftMouseUp)        |
         CGEventMaskBit(kCGEventRightMouseDown)     |
@@ -584,25 +556,14 @@ static void *eventTapThread(void *arg) {
                                               kCGTailAppendEventTap,
                                               kCGEventTapOptionDefault,
                                               mask, tapCallback, (void *)3);
-        const CGEventMask moveMask = CGEventMaskBit(kCGEventMouseMoved);
-        CFMachPortRef tMvTun = CGEventTapCreate(kCGHIDEventTap,
-                                                kCGHeadInsertEventTap,
-                                                kCGEventTapOptionDefault,
-                                                moveMask, moveTunnelCallback, (void *)10);
-        CFMachPortRef tMvStr = CGEventTapCreate(kCGAnnotatedSessionEventTap,
-                                                kCGTailAppendEventTap,
-                                                kCGEventTapOptionDefault,
-                                                moveMask, moveTunnelCallback, (void *)11);
         if (tAnn || tSes || tHID) {
-            CFRunLoopSourceRef sHID = NULL, sSes = NULL, sAnn = NULL, sMvT = NULL, sMvS = NULL;
+            CFRunLoopSourceRef sHID = NULL, sSes = NULL, sAnn = NULL;
             CFRunLoopRef rl = CFRunLoopGetCurrent();
 
             pthread_mutex_lock(&gTapStateLock);
             gTapHID        = tHID;
             gTapSession    = tSes;
             gTapAnnotated  = tAnn;
-            gTapMoveTunnel = tMvTun;
-            gTapMoveStrip  = tMvStr;
             atomic_store(&gHasAnnotatedTap, tAnn ? 1 : 0);
             atomic_store(&gTapLevel, (tHID && tSes && tAnn) ? 4 : (tAnn ? 3 : 1));
             atomic_store(&gTapReady, 1);
@@ -610,15 +571,13 @@ static void *eventTapThread(void *arg) {
             if (tHID)   { sHID = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tHID,   0); CFRunLoopAddSource(rl, sHID, kCFRunLoopCommonModes); }
             if (tSes)   { sSes = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tSes,   0); CFRunLoopAddSource(rl, sSes, kCFRunLoopCommonModes); }
             if (tAnn)   { sAnn = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tAnn,   0); CFRunLoopAddSource(rl, sAnn, kCFRunLoopCommonModes); }
-            if (tMvTun) { sMvT = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tMvTun, 0); CFRunLoopAddSource(rl, sMvT, kCFRunLoopCommonModes); CGEventTapEnable(tMvTun, false); }
-            if (tMvStr) { sMvS = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tMvStr, 0); CFRunLoopAddSource(rl, sMvS, kCFRunLoopCommonModes); CGEventTapEnable(tMvStr, false); }
 
             int curMode = atomic_load(&gInputMode);
             syncTapEnableLocked(curMode);
             pthread_mutex_unlock(&gTapStateLock);
 
-            sdLog("eventtap READY (vhid-rt hid=%d session=%d annotated=%d mvTunnel=%d, mode=%s, prereq=%d), AXTrusted=%d",
-                  tHID ? 1 : 0, tSes ? 1 : 0, tAnn ? 1 : 0, (tMvTun && tMvStr) ? 1 : 0,
+            sdLog("eventtap READY (vhid-rt hid=%d session=%d annotated=%d, mode=%s, prereq=%d), AXTrusted=%d",
+                  tHID ? 1 : 0, tSes ? 1 : 0, tAnn ? 1 : 0,
                   sdInputModeKey(curMode), atomic_load(&gPrerequisitesReady), AXIsProcessTrusted() ? 1 : 0);
 
             CFRunLoopRun();
@@ -628,19 +587,15 @@ static void *eventTapThread(void *arg) {
             atomic_store(&gTapReady, 0);
             atomic_store(&gTapLevel, 0);
             atomic_store(&gHasAnnotatedTap, 0);
-            gTapHID = gTapSession = gTapAnnotated = gTapMoveTunnel = gTapMoveStrip = NULL;
+            gTapHID = gTapSession = gTapAnnotated = NULL;
             pthread_mutex_unlock(&gTapStateLock);
 
             if (sHID)   CFRelease(sHID);
             if (sSes)   CFRelease(sSes);
             if (sAnn)   CFRelease(sAnn);
-            if (sMvT)   CFRelease(sMvT);
-            if (sMvS)   CFRelease(sMvS);
             if (tHID)   CFRelease(tHID);
             if (tSes)   CFRelease(tSes);
             if (tAnn)   CFRelease(tAnn);
-            if (tMvTun) CFRelease(tMvTun);
-            if (tMvStr) CFRelease(tMvStr);
         } else {
             static int failLogs = 0;
             if (failLogs++ < 5 || (failLogs % 30) == 0) {

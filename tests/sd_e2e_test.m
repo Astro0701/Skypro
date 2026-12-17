@@ -464,7 +464,8 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
         e2eMouseClick(ptClearLog, kCGMouseButtonLeft, 1, SDE2EPostHID, SDE2ESrcHID, SDE2ETagNone, targetPid, NO);
         usleep(350000);
         // 截断日志文件中清空按钮本身的点击，确保从纯 0 开始记录全部用例
-        const char *e2eLogPath = getenv("SKYDRIVER_E2E_TARGET_LOG");
+        const char *e2eLogPath = getenv("SKYPRO_E2E_TARGET_LOG");
+        if (!e2eLogPath || !*e2eLogPath) e2eLogPath = getenv("SKYDRIVER_E2E_TARGET_LOG");
         if (!e2eLogPath || !*e2eLogPath) e2eLogPath = "/tmp/skydriver_testdemo_events.log";
         FILE *fp = fopen(e2eLogPath, "w");
         if (fp) fclose(fp);
