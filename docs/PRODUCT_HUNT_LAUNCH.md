@@ -47,7 +47,7 @@ Ready-to-paste launch assets for **Product Hunt**, **Hacker News (Show HN)**, **
 >
 > ### How Skypro solves both at the OS boundary
 > - **Behind-Window Mirroring**: Runs on an Apple Silicon E-Core thread, discovers `sharingType = none` windows globally, captures pixels via `SkyLight`, and composites a borderless click-through mirror directly below the protected window at the exact same window level — with instant hide during drags and adaptive throttling in the background.
-> - **Pure Kernel Virtual HID (No Mode 1 Compromises)**: Consumes synthetic events early on a P-Core Mach real-time thread and relays standard USB HID reports through a root helper (`SkyproHIDBridge`) to the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0**. Events are born natively inside macOS `IOHID` — **without disabling SIP**.
+> - **Pure Kernel Virtual HID**: Consumes synthetic events early on a P-Core Mach real-time thread and relays standard USB HID reports through a root helper (`SkyproHIDBridge`) to the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0**. Events are born natively inside macOS `IOHID` — **without disabling SIP**.
 > - **Zero Static `/tmp` Footprints**: Both the user control socket and the root bridge socket randomize their paths on every launch and clean up automatically on exit.
 > - **Complete One-Click Uninstall**: Built-in GUI & CLI uninstaller cleanly deactivates the DriverKit extension and removes every LaunchDaemon, binary, and log.
 >

@@ -1,6 +1,6 @@
 # Skypro · Kernel Virtual HID Architecture
 
-Skypro enforces **pure Kernel Virtual HID** on Apple Silicon macOS—user-space event field rewriting has been completely removed so synthetic input never relies on fragile `CGEvent` spoofing.
+Skypro uses **pure Kernel Virtual HID** on Apple Silicon macOS so synthetic input is generated natively inside the kernel rather than via fragile user-space `CGEvent` spoofing.
 
 ---
 
@@ -11,7 +11,7 @@ Target applications on macOS inspect delivered `CGEvent` metadata (`f41` source 
 Skypro goes **one full architectural layer deeper**:
 
 1. **Intercept & Drop Early**: A P-Core Mach real-time `CGEventTap` pipeline intercepts synthetic mouse/keyboard events before WindowServer commits them.
-2. **UUID-Isolated Root Bridge (`SkyproHIDBridge`)**: Installed under UUID-randomized `/Library/Application Support/<uuid>/<uuid>` and `/Library/LaunchDaemons/com.local.<uuid>.plist`. On every daemon start, it binds a fresh hidden UUIDv4 Unix socket (`/tmp/.<uuidv4>.sock`) and deletes it on exit.
+2. **UUID-Isolated Root Bridge (`SkyproHIDBridge`)**: Installed under UUID-randomized `/Library/Application Support/<uuid>/<uuid>` and `/Library/LaunchDaemons/com.local.<uuid>.plist`, listening on an install-time randomized Unix socket (`/tmp/.<uuidv4>.sock`).
 3. **Kernel IOHID Emission**: `SkyproHIDBridge` delivers the reports to the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0** DriverKit system extension. macOS `IOHID` natively synthesizes genuine hardware events from the kernel layer upward.
 
 ---

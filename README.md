@@ -29,7 +29,7 @@
 
 ## Key Features
 
-- **Pure Kernel HID Only** — User-space `CGEvent` spoofing (Mode 1) and CH9329 are permanently removed.
+- **Pure Kernel Virtual HID** — Synthetic input is re-emitted natively inside macOS `IOHID / DriverKit` with zero user-space event spoofing.
 - **Strict 3-Gate Lock** — Actively requests **Screen Recording**, **Accessibility**, and **Kernel Virtual HID** on launch; stays locked until all three pass.
 - **Full UUID Path Isolation** — Every path outside `/Applications/Skypro.app` is UUID-randomized:
   - Control socket: `$TMPDIR/<uuid>.sock` (`0600`, UUID generated once on first launch)
