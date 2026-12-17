@@ -22,33 +22,30 @@
 @property (nonatomic, retain) NSMenuItem *statusInfoItem;
 @property (nonatomic, retain) NSTimer *statusTimer;
 
-@property (nonatomic, assign) BOOL needsSetupGate;
-@property (nonatomic, assign) BOOL lastLayoutWasGate;
+@property (nonatomic, assign) BOOL allReadyCached;
 @property (nonatomic, assign) BOOL vhidActionInFlight;
 @property (nonatomic, copy) NSString *toastMessage;
 @property (nonatomic, assign) uint64_t toastUntilUsec;
 
 @property (nonatomic, retain) NSWindow *mainWindow;
-@property (nonatomic, retain) SDFlippedView *gateContainer;
-@property (nonatomic, retain) SDPillButton *gateSRBtn;
-@property (nonatomic, retain) NSTextField *gateSRDoneLabel;
-@property (nonatomic, retain) SDPillButton *gateAXBtn;
-@property (nonatomic, retain) NSTextField *gateAXDoneLabel;
-@property (nonatomic, retain) NSTextField *gateVHIDSubLabel;
-@property (nonatomic, retain) SDPillButton *gateVHIDBtn;
-@property (nonatomic, retain) NSTextField *gateVHIDDoneLabel;
-@property (nonatomic, retain) NSTextField *gateFootLabel;
-
 @property (nonatomic, retain) SDFlippedView *mainContainer;
 @property (nonatomic, retain) SDStatusPillView *headerPill;
+
+@property (nonatomic, retain) SDIconBadgeView *mirrorIconBadge;
 @property (nonatomic, retain) NSTextField *mirrorSubLabel;
 @property (nonatomic, retain) NSSwitch *mirrorSwitch;
-@property (nonatomic, retain) SDIconBadgeView *mirrorIconBadge;
 
 @property (nonatomic, retain) SDIconBadgeView *vhidIconBadge;
 @property (nonatomic, retain) NSTextField *vhidSubLabel;
-@property (nonatomic, retain) SDStatusPillView *vhidReadyPill;
 @property (nonatomic, retain) NSSwitch *vhidSwitch;
+
+@property (nonatomic, retain) NSTextField *srStatusLabel;
+@property (nonatomic, retain) SDPillButton *srActionBtn;
+@property (nonatomic, retain) NSTextField *axStatusLabel;
+@property (nonatomic, retain) SDPillButton *axActionBtn;
+@property (nonatomic, retain) NSTextField *drvStatusLabel;
+@property (nonatomic, retain) SDPillButton *drvActionBtn;
+@property (nonatomic, retain) SDPillButton *drvUninstallBtn;
 
 @property (nonatomic, retain) SDFlippedView *footerBar;
 @property (nonatomic, retain) NSTextField *footerStatusLabel;
@@ -72,24 +69,21 @@
     [_statusInfoItem release];
     [_toastMessage release];
     [_mainWindow release];
-    [_gateContainer release];
-    [_gateSRBtn release];
-    [_gateSRDoneLabel release];
-    [_gateAXBtn release];
-    [_gateAXDoneLabel release];
-    [_gateVHIDSubLabel release];
-    [_gateVHIDBtn release];
-    [_gateVHIDDoneLabel release];
-    [_gateFootLabel release];
     [_mainContainer release];
     [_headerPill release];
+    [_mirrorIconBadge release];
     [_mirrorSubLabel release];
     [_mirrorSwitch release];
-    [_mirrorIconBadge release];
     [_vhidIconBadge release];
     [_vhidSubLabel release];
-    [_vhidReadyPill release];
     [_vhidSwitch release];
+    [_srStatusLabel release];
+    [_srActionBtn release];
+    [_axStatusLabel release];
+    [_axActionBtn release];
+    [_drvStatusLabel release];
+    [_drvActionBtn release];
+    [_drvUninstallBtn release];
     [_footerBar release];
     [_footerStatusLabel release];
     [_moreMenuBtn release];
@@ -140,7 +134,7 @@
     int vhidReady = sdVHIDIsReady();
 
     BOOL allReady = (sr && ax && vhidReady);
-    self.needsSetupGate = !allReady;
+    self.allReadyCached = allReady;
     sdSyncPrerequisitesState(allReady);
 
     sdLog("SkyPro v0.0.1 (Kernel VHID Only + Randomized IPC) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
@@ -203,34 +197,32 @@
     menu.autoenablesItems = NO;
     self.statusMenu = menu;
 
-    NSMenuItem *openItem = [[[NSMenuItem alloc] initWithTitle:@"打开 SkyPro 主界面" action:@selector(showMainWindow:) keyEquivalent:@""] autorelease];
-    openItem.target = self;
-    [menu addItem:openItem];
+    self.statusInfoItem = [[[NSMenuItem alloc] initWithTitle:@"状态：未就绪" action:nil keyEquivalent:@""] autorelease];
+    self.statusInfoItem.enabled = NO;
+    [menu addItem:self.statusInfoItem];
     [menu addItem:[NSMenuItem separatorItem]];
 
-    self.mirrorItem = [[[NSMenuItem alloc] initWithTitle:@"全局防截屏镜像" action:@selector(toggleMirror:) keyEquivalent:@""] autorelease];
+    self.mirrorItem = [[[NSMenuItem alloc] initWithTitle:@"防截屏镜像" action:@selector(toggleMirror:) keyEquivalent:@""] autorelease];
     self.mirrorItem.target = self;
     [menu addItem:self.mirrorItem];
 
-    self.vhidInputItem = [[[NSMenuItem alloc] initWithTitle:@"内核虚拟 HID 输入保护" action:@selector(toggleVHIDInput:) keyEquivalent:@""] autorelease];
+    self.vhidInputItem = [[[NSMenuItem alloc] initWithTitle:@"内核虚拟 HID" action:@selector(toggleVHIDInput:) keyEquivalent:@""] autorelease];
     self.vhidInputItem.target = self;
     [menu addItem:self.vhidInputItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
 
-    NSMenuItem *installVHIDMenu = [[[NSMenuItem alloc] initWithTitle:@"安装 / 授权内核虚拟 HID 驱动…" action:@selector(installOrAuthorizeVHID:) keyEquivalent:@""] autorelease];
+    NSMenuItem *openItem = [[[NSMenuItem alloc] initWithTitle:@"打开 SkyPro 面板" action:@selector(showMainWindow:) keyEquivalent:@""] autorelease];
+    openItem.target = self;
+    [menu addItem:openItem];
+
+    NSMenuItem *installVHIDMenu = [[[NSMenuItem alloc] initWithTitle:@"安装 / 授权内核驱动…" action:@selector(installOrAuthorizeVHID:) keyEquivalent:@""] autorelease];
     installVHIDMenu.target = self;
     [menu addItem:installVHIDMenu];
 
-    NSMenuItem *uninstallVHIDMenu = [[[NSMenuItem alloc] initWithTitle:@"一键卸载内核虚拟 HID 驱动…" action:@selector(uninstallVHID:) keyEquivalent:@""] autorelease];
+    NSMenuItem *uninstallVHIDMenu = [[[NSMenuItem alloc] initWithTitle:@"一键卸载内核驱动…" action:@selector(uninstallVHID:) keyEquivalent:@""] autorelease];
     uninstallVHIDMenu.target = self;
     [menu addItem:uninstallVHIDMenu];
-
-    [menu addItem:[NSMenuItem separatorItem]];
-
-    self.statusInfoItem = [[[NSMenuItem alloc] initWithTitle:@"状态…" action:nil keyEquivalent:@""] autorelease];
-    self.statusInfoItem.enabled = NO;
-    [menu addItem:self.statusInfoItem];
 
     [menu addItem:[NSMenuItem separatorItem]];
     NSMenuItem *quitItem = [[[NSMenuItem alloc] initWithTitle:@"退出 SkyPro" action:@selector(quitApp:) keyEquivalent:@""] autorelease];
@@ -324,11 +316,9 @@
 
 - (void)buildMainWindow {
     const CGFloat W = 360.0;
-    const CGFloat gateH = 426.0;
-    const CGFloat mainH = 290.0;
-    const CGFloat initH = self.needsSetupGate ? gateH : mainH;
+    const CGFloat H = 412.0;
 
-    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, W, initH)
+    NSWindow *w = [[NSWindow alloc] initWithContentRect:NSMakeRect(0, 0, W, H)
                                               styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskFullSizeContentView)
                                                 backing:NSBackingStoreBuffered
                                                   defer:NO];
@@ -345,7 +335,7 @@
     wframe.origin.y = NSMaxY(vf) - wframe.size.height - 18;
     [w setFrame:wframe display:NO];
 
-    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, W, initH)];
+    NSVisualEffectView *bg = [[NSVisualEffectView alloc] initWithFrame:NSMakeRect(0, 0, W, H)];
     bg.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     bg.blendingMode = NSVisualEffectBlendingModeBehindWindow;
     bg.material = NSVisualEffectMaterialPopover;
@@ -353,221 +343,156 @@
     w.contentView = bg;
     [bg release];
 
-    // ---------- A. Mandatory 3-prerequisite setup gate (locked until ScreenRec + AX + Kernel VHID are ALL ready) ----------
-    SDFlippedView *gc = [[SDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, W, gateH)];
-    gc.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
-    [bg addSubview:gc];
-    self.gateContainer = gc;
-    [gc release];
-
-    SDHeroIconView *gHero = [[[SDHeroIconView alloc] initWithFrame:NSMakeRect((W - 54.0) * 0.5, 38, 54, 54)] autorelease];
-    [self.gateContainer addSubview:gHero];
-
-    NSTextField *gTitle = [self makeLabel:@"SkyPro · 必须完成以下授权"
-                                    frame:NSMakeRect(20, 102, W - 40, 24)
-                                     font:[NSFont systemFontOfSize:17.5 weight:NSFontWeightSemibold]
-                                    color:[NSColor labelColor]];
-    gTitle.alignment = NSTextAlignmentCenter;
-    [self.gateContainer addSubview:gTitle];
-
-    NSTextField *gSub = [self makeLabel:@"需同时开启全部 3 项权限与内核虚拟 HID 驱动方可使用"
-                                  frame:NSMakeRect(16, 129, W - 32, 18)
-                                   font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightRegular]
-                                  color:[NSColor secondaryLabelColor]];
-    gSub.alignment = NSTextAlignmentCenter;
-    [self.gateContainer addSubview:gSub];
-
-    SDCardView *gCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 160, W - 36, 198)] autorelease];
-    [self.gateContainer addSubview:gCard];
-
-    // Row 1: Screen Recording
-    SDIconBadgeView *srIcon = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(14, 17, 32, 32)] autorelease];
-    srIcon.symbolName = @"rectangle.inset.filled.and.person.filled";
-    srIcon.activeTint = YES;
-    [gCard addSubview:srIcon];
-    [gCard addSubview:[self makeLabel:@"1. 屏幕录制权限"
-                                frame:NSMakeRect(56, 13, 160, 19)
-                                 font:[NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium]
-                                color:[NSColor labelColor]]];
-    [gCard addSubview:[self makeLabel:@"通过 SkyLight 镜像防截屏窗口"
-                                frame:NSMakeRect(56, 34, 170, 16)
-                                 font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                color:[NSColor secondaryLabelColor]]];
-    self.gateSRBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(232, 19, 78, 28)] autorelease];
-    self.gateSRBtn.title = @"前往授权";
-    self.gateSRBtn.primaryStyle = YES;
-    self.gateSRBtn.target = self;
-    self.gateSRBtn.action = @selector(openScreenRecSettings:);
-    [gCard addSubview:self.gateSRBtn];
-
-    self.gateSRDoneLabel = [self makeLabel:@"✓ 已授权"
-                                     frame:NSMakeRect(232, 24, 78, 18)
-                                      font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium]
-                                     color:[NSColor systemGreenColor]];
-    self.gateSRDoneLabel.alignment = NSTextAlignmentRight;
-    self.gateSRDoneLabel.hidden = YES;
-    [gCard addSubview:self.gateSRDoneLabel];
-
-    [gCard addSubview:[[[SDDividerView alloc] initWithFrame:NSMakeRect(16, 66, W - 68, 1)] autorelease]];
-
-    // Row 2: Accessibility
-    SDIconBadgeView *axIcon = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(14, 83, 32, 32)] autorelease];
-    axIcon.symbolName = @"hand.raised.fill";
-    axIcon.activeTint = YES;
-    [gCard addSubview:axIcon];
-    [gCard addSubview:[self makeLabel:@"2. 辅助功能权限"
-                                frame:NSMakeRect(56, 79, 160, 19)
-                                 font:[NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium]
-                                color:[NSColor labelColor]]];
-    [gCard addSubview:[self makeLabel:@"拦截合成输入并转交内核 HID"
-                                frame:NSMakeRect(56, 100, 170, 16)
-                                 font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                color:[NSColor secondaryLabelColor]]];
-    self.gateAXBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(232, 85, 78, 28)] autorelease];
-    self.gateAXBtn.title = @"前往授权";
-    self.gateAXBtn.primaryStyle = YES;
-    self.gateAXBtn.target = self;
-    self.gateAXBtn.action = @selector(openAccessibilitySettings:);
-    [gCard addSubview:self.gateAXBtn];
-
-    self.gateAXDoneLabel = [self makeLabel:@"✓ 已授权"
-                                     frame:NSMakeRect(232, 90, 78, 18)
-                                      font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium]
-                                     color:[NSColor systemGreenColor]];
-    self.gateAXDoneLabel.alignment = NSTextAlignmentRight;
-    self.gateAXDoneLabel.hidden = YES;
-    [gCard addSubview:self.gateAXDoneLabel];
-
-    [gCard addSubview:[[[SDDividerView alloc] initWithFrame:NSMakeRect(16, 132, W - 68, 1)] autorelease]];
-
-    // Row 3: Mandatory Kernel Virtual HID Driver
-    SDIconBadgeView *vhidIcon = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(14, 149, 32, 32)] autorelease];
-    vhidIcon.symbolName = @"cpu";
-    vhidIcon.activeTint = YES;
-    [gCard addSubview:vhidIcon];
-    [gCard addSubview:[self makeLabel:@"3. 内核虚拟 HID 驱动"
-                                frame:NSMakeRect(56, 145, 160, 19)
-                                 font:[NSFont systemFontOfSize:13.0 weight:NSFontWeightMedium]
-                                color:[NSColor labelColor]]];
-    self.gateVHIDSubLabel = [self makeLabel:@"DriverKit 原生虚拟键鼠（免关 SIP）"
-                                      frame:NSMakeRect(56, 166, 174, 16)
-                                       font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                      color:[NSColor secondaryLabelColor]];
-    [gCard addSubview:self.gateVHIDSubLabel];
-
-    self.gateVHIDBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(232, 151, 78, 28)] autorelease];
-    self.gateVHIDBtn.title = @"一键安装";
-    self.gateVHIDBtn.primaryStyle = YES;
-    self.gateVHIDBtn.target = self;
-    self.gateVHIDBtn.action = @selector(installOrAuthorizeVHID:);
-    [gCard addSubview:self.gateVHIDBtn];
-
-    self.gateVHIDDoneLabel = [self makeLabel:@"✓ 已就绪"
-                                       frame:NSMakeRect(232, 156, 78, 18)
-                                        font:[NSFont systemFontOfSize:12.0 weight:NSFontWeightMedium]
-                                       color:[NSColor systemGreenColor]];
-    self.gateVHIDDoneLabel.alignment = NSTextAlignmentRight;
-    self.gateVHIDDoneLabel.hidden = YES;
-    [gCard addSubview:self.gateVHIDDoneLabel];
-
-    self.gateFootLabel = [self makeLabel:@"三项全部就绪后自动解锁主界面 · 支持随时一键卸载"
-                                   frame:NSMakeRect(16, 374, W - 32, 16)
-                                    font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
-                                   color:[NSColor tertiaryLabelColor]];
-    self.gateFootLabel.alignment = NSTextAlignmentCenter;
-    [self.gateContainer addSubview:self.gateFootLabel];
-
-    SDPillButton *gateUninstBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect((W - 148.0) * 0.5, 394, 148, 22)] autorelease];
-    gateUninstBtn.title = @"一键卸载已装内核驱动";
-    gateUninstBtn.primaryStyle = NO;
-    gateUninstBtn.font = [NSFont systemFontOfSize:10.5 weight:NSFontWeightRegular];
-    gateUninstBtn.target = self;
-    gateUninstBtn.action = @selector(uninstallVHID:);
-    [self.gateContainer addSubview:gateUninstBtn];
-
-    // ---------- B. Main control panel (unlocked ONLY when all 3 prerequisites pass) ----------
-    SDFlippedView *mc = [[SDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, W, mainH)];
+    SDFlippedView *mc = [[SDFlippedView alloc] initWithFrame:NSMakeRect(0, 0, W, H)];
     mc.autoresizingMask = NSViewWidthSizable | NSViewHeightSizable;
     [bg addSubview:mc];
     self.mainContainer = mc;
     [mc release];
 
-    SDHeroIconView *hero = [[[SDHeroIconView alloc] initWithFrame:NSMakeRect(18, 35, 42, 42)] autorelease];
+    // Header
+    SDHeroIconView *hero = [[[SDHeroIconView alloc] initWithFrame:NSMakeRect(18, 34, 40, 40)] autorelease];
     [self.mainContainer addSubview:hero];
 
     [self.mainContainer addSubview:[self makeLabel:@"SkyPro"
-                                             frame:NSMakeRect(70, 37, 170, 22)
+                                             frame:NSMakeRect(68, 36, 170, 22)
                                               font:[NSFont systemFontOfSize:17.0 weight:NSFontWeightSemibold]
                                              color:[NSColor labelColor]]];
-    [self.mainContainer addSubview:[self makeLabel:@"底层窗口镜像 · 内核虚拟 HID"
-                                             frame:NSMakeRect(70, 59, 200, 16)
+    [self.mainContainer addSubview:[self makeLabel:@"底层镜像 · 内核虚拟 HID"
+                                             frame:NSMakeRect(68, 57, 190, 16)
                                               font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
                                              color:[NSColor secondaryLabelColor]]];
 
-    self.headerPill = [[[SDStatusPillView alloc] initWithFrame:NSMakeRect(W - 18 - 76, 44, 76, 24)] autorelease];
-    [self.headerPill setText:@"保护中" tone:1];
+    self.headerPill = [[[SDStatusPillView alloc] initWithFrame:NSMakeRect(W - 18 - 70, 42, 70, 24)] autorelease];
+    [self.headerPill setText:@"未就绪" tone:0];
     [self.mainContainer addSubview:self.headerPill];
 
-    // Card 1: Window Mirroring
-    SDCardView *mirrorCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 92, W - 36, 66)] autorelease];
+    // Switch Card 1: Window Mirroring (disabled & gray when not ready)
+    SDCardView *mirrorCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 88, W - 36, 60)] autorelease];
     [self.mainContainer addSubview:mirrorCard];
 
-    self.mirrorIconBadge = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(14, 16, 34, 34)] autorelease];
+    self.mirrorIconBadge = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(13, 14, 32, 32)] autorelease];
     self.mirrorIconBadge.symbolName = @"rectangle.on.rectangle";
-    self.mirrorIconBadge.activeTint = YES;
     [mirrorCard addSubview:self.mirrorIconBadge];
 
     [mirrorCard addSubview:[self makeLabel:@"防截屏镜像"
-                                     frame:NSMakeRect(58, 14, 190, 19)
+                                     frame:NSMakeRect(55, 12, 190, 18)
                                       font:[NSFont systemFontOfSize:13.5 weight:NSFontWeightSemibold]
                                      color:[NSColor labelColor]]];
-    self.mirrorSubLabel = [self makeLabel:@"全局自动镜像全部防截屏窗口"
-                                    frame:NSMakeRect(58, 35, 200, 16)
+    self.mirrorSubLabel = [self makeLabel:@"未就绪"
+                                    frame:NSMakeRect(55, 32, 200, 16)
                                      font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
                                     color:[NSColor secondaryLabelColor]];
     [mirrorCard addSubview:self.mirrorSubLabel];
 
-    self.mirrorSwitch = [[[NSSwitch alloc] initWithFrame:NSMakeRect(268, 21, 42, 24)] autorelease];
+    self.mirrorSwitch = [[[NSSwitch alloc] initWithFrame:NSMakeRect(268, 18, 42, 24)] autorelease];
     self.mirrorSwitch.controlSize = NSControlSizeSmall;
     self.mirrorSwitch.target = self;
     self.mirrorSwitch.action = @selector(mirrorSwitchChanged:);
     [mirrorCard addSubview:self.mirrorSwitch];
 
-    // Card 2: Pure Kernel Virtual HID Input (Mode 1 removed)
-    SDCardView *vhidCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 170, W - 36, 70)] autorelease];
+    // Switch Card 2: Kernel Virtual HID (disabled & gray when not ready)
+    SDCardView *vhidCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 158, W - 36, 60)] autorelease];
     [self.mainContainer addSubview:vhidCard];
 
-    self.vhidIconBadge = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(14, 18, 34, 34)] autorelease];
+    self.vhidIconBadge = [[[SDIconBadgeView alloc] initWithFrame:NSMakeRect(13, 14, 32, 32)] autorelease];
     self.vhidIconBadge.symbolName = @"cpu";
-    self.vhidIconBadge.activeTint = YES;
     [vhidCard addSubview:self.vhidIconBadge];
 
     [vhidCard addSubview:[self makeLabel:@"内核虚拟 HID"
-                                   frame:NSMakeRect(58, 15, 110, 19)
+                                   frame:NSMakeRect(55, 12, 190, 18)
                                     font:[NSFont systemFontOfSize:13.5 weight:NSFontWeightSemibold]
                                    color:[NSColor labelColor]]];
-
-    self.vhidReadyPill = [[[SDStatusPillView alloc] initWithFrame:NSMakeRect(156, 14, 62, 20)] autorelease];
-    [self.vhidReadyPill setText:@"内核就绪" tone:1];
-    [vhidCard addSubview:self.vhidReadyPill];
-
-    self.vhidSubLabel = [self makeLabel:@"IOHID DriverKit 原生硬件事件"
-                                  frame:NSMakeRect(58, 37, 200, 16)
+    self.vhidSubLabel = [self makeLabel:@"未就绪"
+                                  frame:NSMakeRect(55, 32, 200, 16)
                                    font:[NSFont systemFontOfSize:11.0 weight:NSFontWeightRegular]
                                   color:[NSColor secondaryLabelColor]];
     [vhidCard addSubview:self.vhidSubLabel];
 
-    self.vhidSwitch = [[[NSSwitch alloc] initWithFrame:NSMakeRect(268, 23, 42, 24)] autorelease];
+    self.vhidSwitch = [[[NSSwitch alloc] initWithFrame:NSMakeRect(268, 18, 42, 24)] autorelease];
     self.vhidSwitch.controlSize = NSControlSizeSmall;
     self.vhidSwitch.target = self;
     self.vhidSwitch.action = @selector(vhidSwitchChanged:);
     [vhidCard addSubview:self.vhidSwitch];
 
+    // Compact 3-Row Prerequisites Card (shows Ready/Not Ready + quick action button)
+    SDCardView *envCard = [[[SDCardView alloc] initWithFrame:NSMakeRect(18, 230, W - 36, 134)] autorelease];
+    [self.mainContainer addSubview:envCard];
+
+    // Row 1: Screen Recording
+    [envCard addSubview:[self makeLabel:@"屏幕录制"
+                                  frame:NSMakeRect(14, 13, 80, 18)
+                                   font:[NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium]
+                                  color:[NSColor labelColor]]];
+    self.srStatusLabel = [self makeLabel:@"未就绪"
+                                   frame:NSMakeRect(100, 14, 120, 16)
+                                    font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium]
+                                   color:[NSColor secondaryLabelColor]];
+    [envCard addSubview:self.srStatusLabel];
+
+    self.srActionBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(240, 9, 70, 25)] autorelease];
+    self.srActionBtn.title = @"去授权";
+    self.srActionBtn.primaryStyle = YES;
+    self.srActionBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    self.srActionBtn.target = self;
+    self.srActionBtn.action = @selector(openScreenRecSettings:);
+    [envCard addSubview:self.srActionBtn];
+
+    [envCard addSubview:[[[SDDividerView alloc] initWithFrame:NSMakeRect(14, 44, W - 64, 1)] autorelease]];
+
+    // Row 2: Accessibility
+    [envCard addSubview:[self makeLabel:@"辅助功能"
+                                  frame:NSMakeRect(14, 57, 80, 18)
+                                   font:[NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium]
+                                  color:[NSColor labelColor]]];
+    self.axStatusLabel = [self makeLabel:@"未就绪"
+                                   frame:NSMakeRect(100, 58, 120, 16)
+                                    font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium]
+                                   color:[NSColor secondaryLabelColor]];
+    [envCard addSubview:self.axStatusLabel];
+
+    self.axActionBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(240, 53, 70, 25)] autorelease];
+    self.axActionBtn.title = @"去授权";
+    self.axActionBtn.primaryStyle = YES;
+    self.axActionBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    self.axActionBtn.target = self;
+    self.axActionBtn.action = @selector(openAccessibilitySettings:);
+    [envCard addSubview:self.axActionBtn];
+
+    [envCard addSubview:[[[SDDividerView alloc] initWithFrame:NSMakeRect(14, 89, W - 64, 1)] autorelease]];
+
+    // Row 3: Kernel Virtual HID Driver
+    [envCard addSubview:[self makeLabel:@"内核驱动"
+                                  frame:NSMakeRect(14, 102, 80, 18)
+                                   font:[NSFont systemFontOfSize:12.5 weight:NSFontWeightMedium]
+                                  color:[NSColor labelColor]]];
+    self.drvStatusLabel = [self makeLabel:@"未就绪"
+                                    frame:NSMakeRect(100, 103, 125, 16)
+                                     font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium]
+                                    color:[NSColor secondaryLabelColor]];
+    [envCard addSubview:self.drvStatusLabel];
+
+    self.drvActionBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(240, 98, 70, 25)] autorelease];
+    self.drvActionBtn.title = @"安装";
+    self.drvActionBtn.primaryStyle = YES;
+    self.drvActionBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    self.drvActionBtn.target = self;
+    self.drvActionBtn.action = @selector(installOrAuthorizeVHID:);
+    [envCard addSubview:self.drvActionBtn];
+
+    self.drvUninstallBtn = [[[SDPillButton alloc] initWithFrame:NSMakeRect(240, 98, 70, 25)] autorelease];
+    self.drvUninstallBtn.title = @"卸载";
+    self.drvUninstallBtn.primaryStyle = NO;
+    self.drvUninstallBtn.font = [NSFont systemFontOfSize:11.5 weight:NSFontWeightMedium];
+    self.drvUninstallBtn.target = self;
+    self.drvUninstallBtn.action = @selector(uninstallVHID:);
+    self.drvUninstallBtn.hidden = YES;
+    [envCard addSubview:self.drvUninstallBtn];
+
     // Footer bar
-    self.footerBar = [[[SDFlippedView alloc] initWithFrame:NSMakeRect(18, 250, W - 36, 28)] autorelease];
+    self.footerBar = [[[SDFlippedView alloc] initWithFrame:NSMakeRect(18, 374, W - 36, 28)] autorelease];
     [self.mainContainer addSubview:self.footerBar];
 
-    self.footerStatusLabel = [self makeLabel:@"内核级全局保护就绪"
+    self.footerStatusLabel = [self makeLabel:@"未就绪"
                                        frame:NSMakeRect(4, 6, W - 36 - 36, 16)
                                         font:[NSFont systemFontOfSize:11.5 weight:NSFontWeightRegular]
                                        color:[NSColor secondaryLabelColor]];
@@ -577,7 +502,7 @@
     self.moreMenuBtn = [[[NSButton alloc] initWithFrame:NSMakeRect(W - 36 - 26, 2, 26, 24)] autorelease];
     self.moreMenuBtn.bordered = NO;
     self.moreMenuBtn.image = sdSymbolImage(@"ellipsis.circle", 15.0, NSFontWeightRegular, [NSColor secondaryLabelColor]);
-    self.moreMenuBtn.toolTip = @"更多操作（含一键卸载内核驱动）";
+    self.moreMenuBtn.toolTip = @"更多操作";
     self.moreMenuBtn.target = self;
     self.moreMenuBtn.action = @selector(showMoreMenu:);
     [self.footerBar addSubview:self.moreMenuBtn];
@@ -586,25 +511,6 @@
 
     self.mainWindow = w;
     [w release];
-    self.lastLayoutWasGate = !self.needsSetupGate;
-    [self updateLayoutAnimated:NO];
-}
-
-- (void)updateLayoutAnimated:(BOOL)animated {
-    if (!self.mainWindow) return;
-    BOOL showGate = self.needsSetupGate;
-
-    self.gateContainer.hidden = !showGate;
-    self.mainContainer.hidden = showGate;
-
-    if (self.lastLayoutWasGate == showGate) return;
-    self.lastLayoutWasGate = showGate;
-
-    CGFloat targetH = showGate ? 426.0 : 290.0;
-    NSRect f = self.mainWindow.frame;
-    CGFloat topY = NSMaxY(f);
-    NSRect nf = NSMakeRect(f.origin.x, topY - targetH, 360.0, targetH);
-    [self.mainWindow setFrame:nf display:YES animate:animated];
 }
 
 - (void)showMoreMenu:(id)sender {
@@ -620,7 +526,6 @@
         self.toastMessage = msg;
         self.toastUntilUsec = sdNowUsec() + 4000000ULL;
         if (self.footerStatusLabel) self.footerStatusLabel.stringValue = msg ?: @"";
-        if (self.gateFootLabel && self.needsSetupGate) self.gateFootLabel.stringValue = msg ?: @"";
     });
     sdLog("ui: %s", msg ? msg.UTF8String : "");
 }
@@ -726,7 +631,8 @@
     (void)sender;
     if (self.vhidActionInFlight) return;
     self.vhidActionInFlight = YES;
-    if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = NO;
+    if (self.drvActionBtn) self.drvActionBtn.enabled = NO;
+    if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = NO;
 
     SDBridgeReply cur;
     int online = 0;
@@ -743,7 +649,8 @@
             sdVHIDProbeStatus();
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.vhidActionInFlight = NO;
-                if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = YES;
+                if (self.drvActionBtn) self.drvActionBtn.enabled = YES;
+                if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = YES;
                 [self refreshStatus:nil];
                 if (sdVHIDIsReady()) {
                     [self setFooterMessage:@"内核虚拟 HID 驱动已就绪"];
@@ -759,7 +666,8 @@
     NSString *scriptPath = [self findBundledResource:@"install_vhid.sh"];
     if (!scriptPath) {
         self.vhidActionInFlight = NO;
-        if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = YES;
+        if (self.drvActionBtn) self.drvActionBtn.enabled = YES;
+        if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = YES;
         [self setFooterMessage:@"缺少内置安装脚本 install_vhid.sh"];
         return;
     }
@@ -775,7 +683,8 @@
             sdLog("one-click vhid install failed rc=%d err=%s", rc, errStr ? errStr.UTF8String : "");
             dispatch_async(dispatch_get_main_queue(), ^{
                 self.vhidActionInFlight = NO;
-                if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = YES;
+                if (self.drvActionBtn) self.drvActionBtn.enabled = YES;
+                if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = YES;
                 BOOL canceled = (errStr && ([errStr containsString:@"-128"] || [errStr containsString:@"User canceled"]));
                 [self setFooterMessage:canceled ? @"已取消驱动安装" : @"驱动安装失败，详见运行日志"];
             });
@@ -789,7 +698,8 @@
 
         dispatch_async(dispatch_get_main_queue(), ^{
             self.vhidActionInFlight = NO;
-            if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = YES;
+            if (self.drvActionBtn) self.drvActionBtn.enabled = YES;
+            if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = YES;
             [self refreshStatus:nil];
             if (sdVHIDIsReady()) {
                 [self setFooterMessage:@"内核虚拟 HID 驱动已全部就绪"];
@@ -825,7 +735,8 @@
     }
 
     self.vhidActionInFlight = YES;
-    if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = NO;
+    if (self.drvActionBtn) self.drvActionBtn.enabled = NO;
+    if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = NO;
     sdSyncPrerequisitesState(NO);
     sdMirrorClearAllOnMain();
     [self setFooterMessage:@"正在停用并完整卸载内核虚拟 HID 驱动…"];
@@ -844,7 +755,8 @@
 
         dispatch_async(dispatch_get_main_queue(), ^{
             self.vhidActionInFlight = NO;
-            if (self.gateVHIDBtn) self.gateVHIDBtn.enabled = YES;
+            if (self.drvActionBtn) self.drvActionBtn.enabled = YES;
+            if (self.drvUninstallBtn) self.drvUninstallBtn.enabled = YES;
             [self refreshStatus:nil];
             if (rc == 0) {
                 [self setFooterMessage:@"内核虚拟 HID 驱动与后台服务已完整卸载"];
@@ -1019,7 +931,6 @@
 - (void)refreshStatus:(NSTimer *)timer {
     (void)timer;
 
-    // Continuously enforce ALL 3 mandatory prerequisites (Screen Recording + Accessibility + Kernel Virtual HID)
     int sr = CGPreflightScreenCaptureAccess() ? 1 : 0;
     int ax = AXIsProcessTrusted() ? 1 : 0;
     atomic_store(&gAXTrusted, ax);
@@ -1031,107 +942,87 @@
 
     BOOL allReady = (sr && ax && vhidReady);
     sdSyncPrerequisitesState(allReady);
-
-    if (!allReady) {
-        if (!self.needsSetupGate) {
-            sdMirrorClearAllOnMain();
-        }
-        self.needsSetupGate = YES;
-    } else if (self.needsSetupGate) {
-        self.needsSetupGate = NO;
+    if (!allReady && self.allReadyCached) {
+        sdMirrorClearAllOnMain();
     }
+    self.allReadyCached = allReady;
 
     [self refreshChecks];
 
     unsigned long long totalVHID = atomic_load(&gMode2ARelayCount);
     int mirrorWin = atomic_load(&gMirrorWindows);
-    if (!allReady) {
-        self.statusInfoItem.title = @"未就绪 · 请先完成权限与内核驱动授权";
-    } else {
-        self.statusInfoItem.title = [NSString stringWithFormat:@"%s · 镜像 %d 窗 · 内核 HID %llu 次",
-                                     sdInputModeKey(atomic_load(&gInputMode)), mirrorWin, totalVHID];
-    }
+    self.statusInfoItem.title = allReady ? @"状态：已就绪" : @"状态：未就绪";
 
     if (!self.mainWindow) return;
 
-    [self updateLayoutAnimated:YES];
-
-    if (self.needsSetupGate) {
-        self.gateSRBtn.hidden       = (sr != 0);
-        self.gateSRDoneLabel.hidden = (sr == 0);
-        self.gateAXBtn.hidden       = (ax != 0);
-        self.gateAXDoneLabel.hidden = (ax == 0);
-
-        if (vhidReady) {
-            self.gateVHIDBtn.hidden       = YES;
-            self.gateVHIDDoneLabel.hidden = NO;
-            self.gateVHIDSubLabel.stringValue = @"DriverKit 内核虚拟键鼠已就绪";
-        } else {
-            self.gateVHIDBtn.hidden       = NO;
-            self.gateVHIDDoneLabel.hidden = YES;
-            if (vOn && v.connected && !v.version_mismatch) {
-                self.gateVHIDBtn.title = @"前往授权";
-                self.gateVHIDSubLabel.stringValue = @"已安装，请在系统设置允许驱动扩展";
-            } else if (vOn && v.connected && v.version_mismatch) {
-                self.gateVHIDBtn.title = @"重新安装";
-                self.gateVHIDSubLabel.stringValue = @"驱动版本不匹配，需重新安装 v9.0.0";
-            } else {
-                self.gateVHIDBtn.title = @"一键安装";
-                self.gateVHIDSubLabel.stringValue = @"必须安装 DriverKit 内核驱动（免关 SIP）";
-            }
-            self.gateVHIDBtn.needsDisplay = YES;
-        }
-        if (self.toastMessage && sdNowUsec() < self.toastUntilUsec) {
-            self.gateFootLabel.stringValue = self.toastMessage;
-        } else {
-            self.gateFootLabel.stringValue = @"三项全部就绪后自动解锁主界面 · 支持随时一键卸载";
-        }
-        return;
-    }
-
     int protCnt  = sdMirrorTrackedProtectedCount();
     int mirrorOn = atomic_load(&gMirrorEnabled);
-    int mode     = atomic_load(&gInputMode);
+    BOOL vhidOn  = (atomic_load(&gInputMode) == SDInputModeKarabinerVHID);
 
-    BOOL activeAny = (mirrorOn || mode == SDInputModeKarabinerVHID);
-    if (activeAny) {
-        [self.headerPill setText:@"保护中" tone:1];
-    } else {
-        [self.headerPill setText:@"已暂停" tone:0];
-    }
+    // Header pill: simple Ready / Not Ready
+    [self.headerPill setText:(allReady ? @"已就绪" : @"未就绪") tone:(allReady ? 1 : 0)];
 
-    self.mirrorSwitch.state = mirrorOn ? NSControlStateValueOn : NSControlStateValueOff;
-    self.mirrorIconBadge.activeTint = (mirrorOn != 0);
-    self.mirrorIconBadge.dimmed = (mirrorOn == 0);
+    // Feature switches: enabled ONLY when allReady; grayed out & OFF when not ready
+    self.mirrorSwitch.enabled = allReady;
+    self.mirrorSwitch.state   = (allReady && mirrorOn) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.mirrorIconBadge.activeTint = (allReady && mirrorOn);
+    self.mirrorIconBadge.dimmed     = !(allReady && mirrorOn);
     self.mirrorIconBadge.needsDisplay = YES;
-    if (!mirrorOn) {
-        self.mirrorSubLabel.stringValue = @"已关闭 · 暂停镜像防截屏窗口";
+    if (!allReady) {
+        self.mirrorSubLabel.stringValue = @"未就绪 · 暂不可开启";
+    } else if (!mirrorOn) {
+        self.mirrorSubLabel.stringValue = @"已关闭";
     } else if (protCnt > 0) {
-        self.mirrorSubLabel.stringValue = [NSString stringWithFormat:@"全局生效 · 正镜像 %d 个防截屏窗口", protCnt];
+        self.mirrorSubLabel.stringValue = [NSString stringWithFormat:@"已开启 · 正镜像 %d 窗", protCnt];
     } else {
-        self.mirrorSubLabel.stringValue = @"全局生效 · 自动镜像全部防截屏窗口";
+        self.mirrorSubLabel.stringValue = @"已开启";
     }
 
-    BOOL vhidOn = (mode == SDInputModeKarabinerVHID);
-    self.vhidSwitch.state = vhidOn ? NSControlStateValueOn : NSControlStateValueOff;
-    self.vhidIconBadge.activeTint = vhidOn;
-    self.vhidIconBadge.dimmed = !vhidOn;
+    self.vhidSwitch.enabled = allReady;
+    self.vhidSwitch.state   = (allReady && vhidOn) ? NSControlStateValueOn : NSControlStateValueOff;
+    self.vhidIconBadge.activeTint = (allReady && vhidOn);
+    self.vhidIconBadge.dimmed     = !(allReady && vhidOn);
     self.vhidIconBadge.needsDisplay = YES;
-    [self.vhidReadyPill setText:(vhidOn ? @"内核就绪" : @"已暂停") tone:(vhidOn ? 1 : 0)];
-    self.vhidSubLabel.stringValue = vhidOn
-        ? @"IOHID DriverKit 原生硬件事件 · 零应用层改写"
-        : @"已暂停 · 未拦截系统合成输入";
+    if (!allReady) {
+        self.vhidSubLabel.stringValue = @"未就绪 · 暂不可开启";
+    } else if (!vhidOn) {
+        self.vhidSubLabel.stringValue = @"已关闭";
+    } else if (totalVHID > 0) {
+        self.vhidSubLabel.stringValue = [NSString stringWithFormat:@"已开启 · 已转发 %llu 次", totalVHID];
+    } else {
+        self.vhidSubLabel.stringValue = @"已开启 · IOHID 原生硬件事件";
+    }
+
+    // 3 prerequisite rows: simple Ready / Not Ready + action button
+    self.srStatusLabel.stringValue = sr ? @"已就绪" : @"未就绪";
+    self.srStatusLabel.textColor   = sr ? [NSColor systemGreenColor] : [NSColor secondaryLabelColor];
+    self.srActionBtn.hidden        = (sr != 0);
+
+    self.axStatusLabel.stringValue = ax ? @"已就绪" : @"未就绪";
+    self.axStatusLabel.textColor   = ax ? [NSColor systemGreenColor] : [NSColor secondaryLabelColor];
+    self.axActionBtn.hidden        = (ax != 0);
+
+    self.drvStatusLabel.stringValue = vhidReady ? @"已就绪" : @"未就绪";
+    self.drvStatusLabel.textColor   = vhidReady ? [NSColor systemGreenColor] : [NSColor secondaryLabelColor];
+    self.drvActionBtn.hidden        = (vhidReady != 0);
+    self.drvUninstallBtn.hidden     = (vhidReady == 0);
+    if (!vhidReady) {
+        if (vOn && v.connected && !v.version_mismatch) {
+            self.drvActionBtn.title = @"去授权";
+        } else if (vOn && v.connected && v.version_mismatch) {
+            self.drvActionBtn.title = @"重装";
+        } else {
+            self.drvActionBtn.title = @"安装";
+        }
+        self.drvActionBtn.needsDisplay = YES;
+    }
 
     if (self.toastMessage && sdNowUsec() < self.toastUntilUsec) {
         self.footerStatusLabel.stringValue = self.toastMessage;
-    } else if (!vhidOn) {
-        self.footerStatusLabel.stringValue = @"内核虚拟 HID 已暂停 · 零负载";
-    } else if (totalVHID > 0) {
-        self.footerStatusLabel.stringValue = [NSString stringWithFormat:@"内核实时保护中 · 已转发 %llu 次 HID", totalVHID];
-    } else if (atomic_load(&gTapReady)) {
-        self.footerStatusLabel.stringValue = @"内核实时保护就绪 · 200Hz 低延迟";
+    } else if (!allReady) {
+        self.footerStatusLabel.stringValue = @"未就绪 · 完成全部就绪项后自动启用开关";
     } else {
-        self.footerStatusLabel.stringValue = @"等待监听启动";
+        self.footerStatusLabel.stringValue = [NSString stringWithFormat:@"已就绪 · 镜像 %d 窗 · HID %llu 次", mirrorWin, totalVHID];
     }
 }
 
