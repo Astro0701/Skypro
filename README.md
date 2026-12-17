@@ -24,6 +24,13 @@ SkyDriver 对系统内的所有窗口和应用一视同仁：不针对任何特�
 
 应用层看到的字段和像素与真实硬件场景完全一致，所以不需要修改目标应用、不需要注入或 hook 目标进程。
 
+### 屏幕获取与键鼠来源获取分别在哪一层
+
+![为什么 SkyDriver 更底层](docs/assets/principle-layers.png)
+
+- **屏幕获取**：一般软件通过 WindowServer / SkyLight 层的 `ScreenCaptureKit` / `CGWindowList` 读取窗口像素；SkyDriver 的窗口镜像在同一层直接抓取目标窗口真实像素，并在目标窗口正下方放置同层 `sharingType=readWrite` 镜像窗口。
+- **键鼠来源获取**：一般软件在应用层拿到 `CGEvent` 后读取 `f41`（来源 PID）/ `f87`（设备 ID）判断来源；SkyDriver 模式一在更低的 `AnnotatedSession` 事件分发层原地归一化，模式二直达最底的 `IOHID` 内核层，由虚拟 HID 设备重新生成真实硬件事件。
+
 ---
 
 ## 两种输入模式
