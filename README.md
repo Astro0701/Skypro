@@ -4,8 +4,8 @@
 
 # Skypro
 
-**Use AI Computer Use more safely on macOS — behind-window capture mirroring & pure Kernel Virtual HID input.**<br/>
-*Zero Process Injection · Zero Dylib Hooks · SIP Enabled · Apple Silicon (`arm64`)*
+**Prevent target apps from detecting AI Computer Use clicks & input on macOS — 100% zero hooks.**<br/>
+*Zero Hooks · Zero Process Injection · SIP Enabled · Pure Kernel Virtual HID · Apple Silicon (`arm64`)*
 
 [![macOS](https://img.shields.io/badge/macOS-13%20Ventura%20%7C%2014%20Sonoma%20%7C%2015%20Sequoia%2B-000000?logo=apple&logoColor=white)](#supported-macos--requirements)
 [![Arch](https://img.shields.io/badge/Arch-Apple%20Silicon%20(arm64)-2563EB)](#supported-macos--requirements)
@@ -29,7 +29,7 @@
 
 ## Key Features
 
-- **Safer AI Computer Use** — Lets AI Computer Use agents read capture-protected windows and deliver genuine kernel-level HID input at the macOS OS boundary—without disabling SIP, injecting dylibs, or modifying target apps.
+- **Undetectable AI Computer Use (Zero Hooks)** — Prevents apps clicked by AI Computer Use from detecting synthetic automation, with **zero hooks, zero dylib injection, and zero target-app modification** (SIP stays enabled).
 - **Pure Kernel Virtual HID** — Synthetic input is re-emitted natively inside macOS `IOHID / DriverKit` with zero user-space event spoofing.
 - **Strict 3-Gate Lock** — Actively requests **Screen Recording**, **Accessibility**, and **Kernel Virtual HID** on launch; stays locked until all three pass.
 - **Full UUID Path Isolation** — Every path outside `/Applications/Skypro.app` is UUID-randomized:
