@@ -12,10 +12,10 @@ build:
 test: build
 	$(CC) $(ARCH) -O2 -Wall -Wextra -Isrc/common -framework CoreGraphics \
 		-o $(TEST_BIN) tests/test_hid_protocols.c
-	./$(TEST_BIN) ./SkyProHIDBridge
+	./$(TEST_BIN) ./SkyproHIDBridge
 
 e2e:
 	python3 tests/run_e2e_suite.py
 
 clean:
-	rm -rf .build SkyPro.app SkyDriver.app SkyProHIDBridge SkyDriverHIDBridge $(TEST_BIN)
+	rm -rf .build Skypro.app SkyPro.app SkyDriver.app SkyproHIDBridge SkyProHIDBridge SkyDriverHIDBridge $(TEST_BIN)

@@ -44,7 +44,7 @@ jobs:
         run: |
           /usr/bin/clang -arch arm64 -O2 -Wall -Wextra -Isrc/common -framework CoreGraphics \
             -o test_hid_protocols tests/test_hid_protocols.c
-          ./test_hid_protocols ./SkyProHIDBridge
+          ./test_hid_protocols ./SkyproHIDBridge
 
       - name: Package
         id: package
@@ -56,9 +56,9 @@ jobs:
           else
             VER="dev-${GITHUB_SHA::7}"
           fi
-          ASSET="SkyPro-${VER}-macOS-arm64.zip"
-          ditto -c -k --keepParent SkyPro.app "$ASSET"
-          codesign -dvvv SkyPro.app 2>&1 || true
+          ASSET="Skypro-${VER}-macOS-arm64.zip"
+          ditto -c -k --keepParent Skypro.app "$ASSET"
+          codesign -dvvv Skypro.app 2>&1 || true
           echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
           ls -lh "$ASSET"
@@ -66,7 +66,7 @@ jobs:
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
-          name: SkyPro-macOS-arm64
+          name: Skypro-macOS-arm64
           path: ${{ steps.package.outputs.asset }}
 
       - name: Publish release asset (on tag or explicit tag dispatch)
@@ -77,6 +77,6 @@ jobs:
           TAG="${{ steps.package.outputs.ver }}"
           ASSET="${{ steps.package.outputs.asset }}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "SkyPro ${TAG}" --notes "SkyPro ${TAG} — Apple Silicon macOS build"
+            gh release create "$TAG" --title "Skypro ${TAG}" --notes "Skypro ${TAG} — Apple Silicon macOS build"
           fi
           gh release upload "$TAG" "$ASSET" --clobber

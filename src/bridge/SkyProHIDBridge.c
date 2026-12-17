@@ -651,7 +651,7 @@ int main(int argc, char **argv) {
     signal(SIGINT, handleSignal);
     signal(SIGTERM, handleSignal);
 
-    blog("SkyProHIDBridge starting (euid=%d karabiner=%s bridge=%s endpoint=%s)",
+    blog("SkyproHIDBridge starting (euid=%d karabiner=%s bridge=%s endpoint=%s)",
          (int)geteuid(), gKarabinerSockPath, gBridgeSockPath, gEndpointFilePath ? gEndpointFilePath : "(none)");
 
     unlink(gBridgeSockPath);
@@ -774,7 +774,7 @@ int main(int argc, char **argv) {
         }
     }
 
-    blog("SkyProHIDBridge shutting down");
+    blog("SkyproHIDBridge shutting down");
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (clients[i] >= 0) close(clients[i]);
     }

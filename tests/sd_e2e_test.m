@@ -1,6 +1,6 @@
 // sd_e2e_test.m — Standalone external-process E2E input injection test harness
-// Invoked via: /Applications/SkyPro.app/Contents/MacOS/SkyPro --e2e-test <targetPid>
-// Runs as an independent PID (distinct from the running SkyPro daemon) while inheriting
+// Invoked via: /Applications/Skypro.app/Contents/MacOS/Skypro --e2e-test <targetPid>
+// Runs as an independent PID (distinct from the running Skypro daemon) while inheriting
 // the signed app's Accessibility permission, exercising every macOS CGEvent injection path,
 // EventSourceState, f42 userData write-lock variant, mouse/drag/scroll/keyboard/shortcut/
 // modifier/Unicode/Emoji case end-to-end against a generic test target app.
@@ -398,7 +398,7 @@ int sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath) {
             }
         }
         if (targetPid <= 0) {
-            fprintf(stderr, "Usage: SkyPro --e2e-test <targetPid> [outPath]\n");
+            fprintf(stderr, "Usage: Skypro --e2e-test <targetPid> [outPath]\n");
             return 2;
         }
         printf("E2E_TCC axTrusted=%d postAccess=%d senderPid=%d\n",

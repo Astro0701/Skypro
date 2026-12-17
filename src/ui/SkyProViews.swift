@@ -74,10 +74,11 @@ private struct BrightCard<Content: View>: View {
     }
 }
 
-// MARK: - Root SwiftUI Panel (Ultra-Clean, Zero Clutter)
+// MARK: - Root SwiftUI Panel (Ultra-Clean, Bilingual, Zero Clutter)
 
 struct SkyProRootView: View {
     @ObservedObject var vm: SkyProViewModel
+    @ObservedObject private var l10n = L10n.shared
 
     var body: some View {
         VStack(spacing: 12) {
@@ -128,22 +129,45 @@ struct SkyProRootView: View {
             }
 
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text("SkyPro")
+                HStack(spacing: 5.5) {
+                    Text("Skypro")
                         .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(SkyTheme.inkPrimary)
-                    Text("v0.0.1")
+                    Text("v\(vm.appVersion)")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(SkyTheme.inkTertiary)
+
+                    if let newVer = vm.availableUpdateVersion {
+                        Button(action: { vm.openUpdateDownloadPage() }) {
+                            HStack(spacing: 2.5) {
+                                Image(systemName: "arrow.up.circle.fill")
+                                    .font(.system(size: 9.5))
+                                Text("v\(newVer)")
+                                    .font(.system(size: 9.5, weight: .bold, design: .monospaced))
+                            }
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6.5)
+                            .padding(.vertical, 2)
+                            .background(Capsule(style: .continuous).fill(SkyTheme.skyBlue))
+                        }
+                        .buttonStyle(.plain)
+                        .help(l10n.s("发现新版本 v\(newVer)，点击前往下载", "Update v\(newVer) available — click to download"))
+                    }
                 }
-                Text(vm.allReady ? "底层镜像 · 内核虚拟 HID" : "完成授权后自动解锁开关")
+                Text(vm.allReady
+                     ? l10n.s("底层镜像 · 内核虚拟 HID", "Window Mirror · Kernel HID")
+                     : l10n.s("完成授权后自动解锁开关", "Complete setup to unlock"))
                     .font(.system(size: 11.5))
                     .foregroundStyle(SkyTheme.inkSecondary)
+                    .lineLimit(1)
             }
 
-            Spacer()
+            Spacer(minLength: 4)
 
-            StatusPill(text: vm.allReady ? "已就绪" : "未就绪", ready: vm.allReady)
+            StatusPill(
+                text: vm.allReady ? l10n.s("已就绪", "Ready") : l10n.s("未就绪", "Setup"),
+                ready: vm.allReady
+            )
         }
     }
 
@@ -155,10 +179,12 @@ struct SkyProRootView: View {
                 prerequisiteRow(
                     symbol: "rectangle.dashed.badge.record",
                     tint: SkyTheme.skyBlue,
-                    title: "屏幕录制",
-                    subtitle: vm.screenRecordingReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
+                    title: l10n.s("屏幕录制", "Screen Recording"),
+                    subtitle: vm.screenRecordingReady
+                        ? l10n.s("已就绪", "Ready")
+                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro into the list"),
                     ready: vm.screenRecordingReady,
-                    buttonTitle: "去授权",
+                    buttonTitle: l10n.s("去授权", "Grant"),
                     busy: false,
                     action: { vm.authorizeScreenRecording() }
                 )
@@ -168,10 +194,12 @@ struct SkyProRootView: View {
                 prerequisiteRow(
                     symbol: "hand.raised.fingers.spread.fill",
                     tint: SkyTheme.indigo,
-                    title: "辅助功能",
-                    subtitle: vm.accessibilityReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
+                    title: l10n.s("辅助功能", "Accessibility"),
+                    subtitle: vm.accessibilityReady
+                        ? l10n.s("已就绪", "Ready")
+                        : l10n.s("点右侧授权，可把图标直接拖进列表", "Click Grant, or drag Skypro into the list"),
                     ready: vm.accessibilityReady,
-                    buttonTitle: "去授权",
+                    buttonTitle: l10n.s("去授权", "Grant"),
                     busy: false,
                     action: { vm.authorizeAccessibility() }
                 )
@@ -181,7 +209,7 @@ struct SkyProRootView: View {
                 prerequisiteRow(
                     symbol: "cpu.fill",
                     tint: SkyTheme.emerald,
-                    title: "内核虚拟 HID 驱动",
+                    title: l10n.s("内核虚拟 HID 驱动", "Kernel Virtual HID"),
                     subtitle: vm.driverSubStatus,
                     ready: vm.vhidReady,
                     buttonTitle: vm.driverActionTitle,
@@ -228,7 +256,7 @@ struct SkyProRootView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "checkmark.circle.fill")
                         .font(.system(size: 13.5))
-                    Text("已就绪")
+                    Text(l10n.s("已就绪", "Ready"))
                         .font(.system(size: 12, weight: .bold))
                 }
                 .foregroundStyle(SkyTheme.emerald)
@@ -256,7 +284,7 @@ struct SkyProRootView: View {
         .padding(.vertical, 11)
     }
 
-    // MARK: - State B: Unlocked Minimal Control Dashboard (2 switches ONLY, zero clutter)
+    // MARK: - State B: Unlocked Minimal Control Dashboard (2 switches ONLY)
 
     private var unlockedDashboard: some View {
         VStack(spacing: 9) {
@@ -272,7 +300,7 @@ struct SkyProRootView: View {
                     }
 
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("防截屏窗口镜像")
+                        Text(l10n.s("防截屏窗口镜像", "Window Capture Mirror"))
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(SkyTheme.inkPrimary)
                         Text(mirrorSubtitle)
@@ -309,7 +337,7 @@ struct SkyProRootView: View {
 
                     VStack(alignment: .leading, spacing: 2) {
                         HStack(spacing: 5) {
-                            Text("内核虚拟 HID")
+                            Text(l10n.s("内核虚拟 HID", "Kernel Virtual HID"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundStyle(SkyTheme.inkPrimary)
                             Text("IOHID")
@@ -319,7 +347,9 @@ struct SkyProRootView: View {
                                 .background(Capsule().fill(SkyTheme.emerald.opacity(0.13)))
                                 .foregroundStyle(SkyTheme.emerald)
                         }
-                        Text(vm.vhidInputEnabled ? "运行中 · 原生内核硬件事件" : "已关闭")
+                        Text(vm.vhidInputEnabled
+                             ? l10n.s("运行中 · 原生内核硬件事件", "Active · native kernel hardware input")
+                             : l10n.s("已关闭", "Off"))
                             .font(.system(size: 11))
                             .foregroundStyle(SkyTheme.inkSecondary)
                             .lineLimit(1)
@@ -343,14 +373,15 @@ struct SkyProRootView: View {
     }
 
     private var mirrorSubtitle: String {
-        if !vm.mirrorEnabled { return "已关闭" }
+        if !vm.mirrorEnabled { return l10n.s("已关闭", "Off") }
         if vm.protectedWindows > 0 {
-            return "运行中 · 已保护 \(vm.protectedWindows) 个窗口"
+            let n = vm.protectedWindows
+            return l10n.s("运行中 · 已保护 \(n) 个窗口", "Active · mirroring \(n) window\(n > 1 ? "s" : "")")
         }
-        return "已开启 · 自动发现防截屏窗口"
+        return l10n.s("已开启 · 自动发现防截屏窗口", "On · auto-detects protected windows")
     }
 
-    // MARK: - Minimal Footer (Copy Log + Compact Menu)
+    // MARK: - Minimal Footer (Copy Logs + Compact Menu with Language & Update)
 
     private var footerBar: some View {
         HStack(spacing: 8) {
@@ -363,7 +394,7 @@ struct SkyProRootView: View {
 
             if !vm.allReady && !vm.screenRecordingReady {
                 Button(action: { vm.restartApp() }) {
-                    Text("重启生效")
+                    Text(l10n.s("重启生效", "Restart"))
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(SkyTheme.skyBlue)
                         .padding(.horizontal, 9)
@@ -380,7 +411,7 @@ struct SkyProRootView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.on.doc")
                         .font(.system(size: 10.5, weight: .medium))
-                    Text("复制日志")
+                    Text(l10n.s("复制日志", "Copy Logs"))
                         .font(.system(size: 11, weight: .medium))
                 }
                 .foregroundStyle(SkyTheme.inkSecondary)
@@ -395,18 +426,56 @@ struct SkyProRootView: View {
             .buttonStyle(.plain)
 
             Menu {
-                if !vm.allReady {
-                    Button("刷新状态") { vm.manualRefresh() }
+                if let newVer = vm.availableUpdateVersion {
+                    Button(l10n.s("下载新版本 v\(newVer)…", "Download v\(newVer)…")) {
+                        vm.openUpdateDownloadPage()
+                    }
                     Divider()
                 }
-                Button("复制运行日志") { vm.copyRecentLogs() }
-                Button("打开日志文件") { vm.openPrivateLog() }
+
+                if !vm.allReady {
+                    Button(l10n.s("刷新状态", "Refresh Status")) { vm.manualRefresh() }
+                    Divider()
+                }
+
+                Menu(l10n.s("语言 / Language", "Language / 语言")) {
+                    Button(action: { l10n.setLanguage(.auto) }) {
+                        if l10n.setting == .auto {
+                            Label(l10n.systemAutoLabel, systemImage: "checkmark")
+                        } else {
+                            Text(l10n.systemAutoLabel)
+                        }
+                    }
+                    Button(action: { l10n.setLanguage(.zh) }) {
+                        if l10n.setting == .zh {
+                            Label("简体中文", systemImage: "checkmark")
+                        } else {
+                            Text("简体中文")
+                        }
+                    }
+                    Button(action: { l10n.setLanguage(.en) }) {
+                        if l10n.setting == .en {
+                            Label("English", systemImage: "checkmark")
+                        } else {
+                            Text("English")
+                        }
+                    }
+                }
+
+                Button(l10n.s("检查更新…", "Check for Updates…")) {
+                    vm.checkForUpdates(userInitiated: true)
+                }
+                .disabled(vm.isCheckingUpdates)
+
                 Divider()
-                Button("一键卸载内核驱动…") { vm.requestUninstallVHID() }
+                Button(l10n.s("复制运行日志", "Copy Logs")) { vm.copyRecentLogs() }
+                Button(l10n.s("打开日志文件", "Open Log File")) { vm.openPrivateLog() }
+                Divider()
+                Button(l10n.s("一键卸载内核驱动…", "Uninstall Kernel Driver…")) { vm.requestUninstallVHID() }
                     .disabled(vm.isDriverBusy)
                 Divider()
-                Button("重启 SkyPro") { vm.restartApp() }
-                Button("退出 SkyPro") { vm.quitApp() }
+                Button(l10n.s("重启 Skypro", "Restart Skypro")) { vm.restartApp() }
+                Button(l10n.s("退出 Skypro", "Quit Skypro")) { vm.quitApp() }
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 15))
@@ -423,6 +492,8 @@ struct SkyProRootView: View {
         if let toast = vm.toastMessage, !toast.isEmpty {
             return toast
         }
-        return vm.allReady ? "运行正常" : "3 项就绪后自动解锁"
+        return vm.allReady
+            ? l10n.s("运行正常", "Running")
+            : l10n.s("3 项就绪后自动解锁", "3 items required to unlock")
     }
 }

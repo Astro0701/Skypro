@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
-SkyPro v3.4 End-to-End Automated Test Suite (Pure Kernel Virtual HID)
-- Automatically discovers SkyPro's randomized per-launch control socket via
+Skypro v3.4 End-to-End Automated Test Suite (Pure Kernel Virtual HID)
+- Automatically discovers Skypro's randomized per-launch control socket via
   `defaults read com.skypro.app SDControlSocketPath` (or SKYPRO_SOCK env override).
 - Verifies all 4 CGEvent injection paths (HID, Session, AnnotatedSession, PostToPid),
   all 4 EventSourceStateIDs, locked/unlocked f42 tags, clicks/double/right/middle/drag/scroll,
@@ -22,7 +22,7 @@ TARGET_APP = os.environ.get("SKYPRO_E2E_TARGET_APP",
                             os.environ.get("SKYDRIVER_E2E_TARGET_APP", "SkyDriverTestDemo"))
 SKYPRO_APP = os.environ.get(
     "SKYPRO_APP",
-    "/Applications/SkyPro.app" if os.path.exists("/Applications/SkyPro.app") else os.path.abspath("SkyPro.app"),
+    "/Applications/Skypro.app" if os.path.exists("/Applications/Skypro.app") else os.path.abspath("Skypro.app"),
 )
 
 
@@ -40,8 +40,8 @@ def discover_control_socket():
     except subprocess.CalledProcessError:
         pass
     raise RuntimeError(
-        "Could not discover SkyPro's randomized control socket. "
-        "Ensure SkyPro.app is running or pass SKYPRO_SOCK=/path/to/ipc-*.sock"
+        "Could not discover Skypro's randomized control socket. "
+        "Ensure Skypro.app is running or pass SKYPRO_SOCK=/path/to/ipc-*.sock"
     )
 
 
@@ -185,7 +185,7 @@ def run_vhid_pass(sock_path, target_pid):
     delta_vhid = st_after["counts"]["vhidRelay"] - st_before["counts"]["vhidRelay"]
     delta_uni  = st_after["counts"]["unicodePassthrough"] - st_before["counts"]["unicodePassthrough"]
 
-    print(f"[vhid] Elapsed={elapsed:.2f}s | SkyPro delta: vhidRelay=+{delta_vhid} unicodePassthrough=+{delta_uni}")
+    print(f"[vhid] Elapsed={elapsed:.2f}s | Skypro delta: vhidRelay=+{delta_vhid} unicodePassthrough=+{delta_uni}")
     print(f"[vhid] target log: total={stats['total_lines']} pass_hw={stats['pass_hw']} "
           f"alert_synth={stats['alert_synth']} warn_f42={stats['warn_f42']} warn_nof87={stats['warn_nof87']} "
           f"buttons={stats['mock_buttons']} esc={stats['esc_pass']} scroll={stats['scroll_pass']} "
@@ -206,13 +206,13 @@ def main():
     target_pid = find_target_pid()
     st0 = rpc(sock_path, {"cmd": "status"})
     orig_mode = st0["mode"]
-    print("SkyPro control socket:", sock_path)
-    print("SkyPro initial status:", json.dumps({
+    print("Skypro control socket:", sock_path)
+    print("Skypro initial status:", json.dumps({
         k: st0[k] for k in ("pid", "prerequisitesReady", "mode", "tapLevel", "tapReady", "mirror", "vhid")
     }, ensure_ascii=False))
 
     if not st0.get("prerequisitesReady"):
-        raise RuntimeError("SkyPro prerequisites are not ready (requires Screen Recording, Accessibility, and Kernel Virtual HID)")
+        raise RuntimeError("Skypro prerequisites are not ready (requires Screen Recording, Accessibility, and Kernel Virtual HID)")
 
     ok = True
     try:
@@ -234,7 +234,7 @@ def main():
             print(f"FAIL [vhid]: Session f42 tunnel leak! tagged={st['session_tagged']} untagged={st['session_untagged']}")
     finally:
         rpc(sock_path, {"cmd": "mode", "mode": orig_mode})
-        print(f"\nRestored SkyPro mode -> {orig_mode}")
+        print(f"\nRestored Skypro mode -> {orig_mode}")
 
     print("\nFINAL_E2E_VERDICT=" + ("ALL_PASS" if ok else "FAILED"))
     sys.exit(0 if ok else 1)

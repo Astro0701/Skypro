@@ -2,10 +2,10 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-APP="SkyPro.app"
+APP="Skypro.app"
 OBJ_DIR=".build/obj"
 MOD_DIR=".build/modcache"
-rm -rf "$APP"
+rm -rf "$APP" SkyPro.app SkyproHIDBridge SkyProHIDBridge
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ_DIR" "$MOD_DIR"
 cp resources/Info.plist "$APP/Contents/Info.plist"
 
@@ -33,7 +33,7 @@ for src in "${CORE_SRCS[@]}"; do
   CORE_OBJS+=("$obj")
 done
 
-echo "[2/5] Compiling SwiftUI frontend & linking SkyPro.app..."
+echo "[2/5] Compiling SwiftUI frontend & linking Skypro.app..."
 swiftc -O -whole-module-optimization -swift-version 5 \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MOD_DIR" \
@@ -44,21 +44,22 @@ swiftc -O -whole-module-optimization -swift-version 5 \
   -framework ApplicationServices \
   -framework CoreGraphics \
   -framework IOKit \
+  src/ui/Localization.swift \
   src/ui/PermissionDockHelper.swift \
   src/ui/SkyProViewModel.swift \
   src/ui/SkyProViews.swift \
   src/ui/SkyProAppDelegate.swift \
   src/ui/main.swift \
   "${CORE_OBJS[@]}" \
-  -o "$APP/Contents/MacOS/SkyPro"
+  -o "$APP/Contents/MacOS/Skypro"
 
-echo "[3/5] Compiling SkyProHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
+echo "[3/5] Compiling SkyproHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
 /usr/bin/clang -arch arm64 -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
   -Wall -Wextra \
   -Isrc/common \
-  -o SkyProHIDBridge src/bridge/SkyProHIDBridge.c
-cp SkyProHIDBridge "$APP/Contents/MacOS/SkyProHIDBridge"
-chmod +x SkyProHIDBridge "$APP/Contents/MacOS/SkyProHIDBridge"
+  -o SkyproHIDBridge src/bridge/SkyProHIDBridge.c
+cp SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
+chmod +x SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
 
 echo "[4/5] Bundling resources & offline Karabiner VirtualHIDDevice pkg..."
 if [[ -f "scripts/generate_icons.swift" ]]; then
@@ -97,15 +98,15 @@ echo "[5/5] Signing..."
 CODESIGN_ID="${CODESIGN_ID:-}"
 if [[ -n "$CODESIGN_ID" && "$CODESIGN_ID" != "-" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -qF "$CODESIGN_ID"; then
   echo "Signing with explicit identity: $CODESIGN_ID"
-  codesign -f -s "$CODESIGN_ID" --options runtime SkyProHIDBridge
-  codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyProHIDBridge"
+  codesign -f -s "$CODESIGN_ID" --options runtime SkyproHIDBridge
+  codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyproHIDBridge"
   codesign -f -s "$CODESIGN_ID" --options runtime "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
 else
   echo "Using anonymous ad-hoc codesign (-)"
-  codesign -f -s - SkyProHIDBridge
-  codesign -f -s - "$APP/Contents/MacOS/SkyProHIDBridge"
+  codesign -f -s - SkyproHIDBridge
+  codesign -f -s - "$APP/Contents/MacOS/SkyproHIDBridge"
   codesign -f -s - "$APP"
 fi
 
-echo "Built: $(pwd)/$APP and $(pwd)/SkyProHIDBridge"
+echo "Built: $(pwd)/$APP and $(pwd)/SkyproHIDBridge"

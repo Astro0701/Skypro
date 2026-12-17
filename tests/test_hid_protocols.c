@@ -1,9 +1,9 @@
 // test_hid_protocols.c — Automated unit + live loopback integration test suite
 // Verifies:
 //   1) macOS CGKeyCode -> USB HID Usage Page 0x07 mapping
-//   2) SkyProHIDBridge <-> Mock Karabiner v9.0.0 unix_domain_stream live socket loopback
+//   2) SkyproHIDBridge <-> Mock Karabiner v9.0.0 unix_domain_stream live socket loopback
 //      (explicit socket: status, pointing, keyboard, reset, invalid magic, half-close handling)
-//   3) SkyProHIDBridge randomized per-launch socket generation + endpoint discovery + clean shutdown
+//   3) SkyproHIDBridge randomized per-launch socket generation + endpoint discovery + clean shutdown
 
 #include "sd_hid_keymap.h"
 #include "sd_vhid_proto.h"
@@ -316,7 +316,7 @@ static void test_karabiner_bridge_loopback(const char *bridgeBin) {
     pthread_join(sth, NULL);
     close(lfd);
     unlink(ksock); unlink(bsock); unlink(epfile); unlink(blog);
-    printf("[PASS] Test 2: SkyProHIDBridge <-> Mock Karabiner v9.0.0 live socket loopback\n");
+    printf("[PASS] Test 2: SkyproHIDBridge <-> Mock Karabiner v9.0.0 live socket loopback\n");
 }
 
 // ---------------- Test 3: Randomized Per-Launch Bridge Socket & Endpoint Discovery ----------------
@@ -395,7 +395,7 @@ static void test_randomized_bridge_socket(const char *bridgeBin) {
 }
 
 int main(int argc, char **argv) {
-    const char *bridgeBin = (argc > 1) ? argv[1] : "./SkyProHIDBridge";
+    const char *bridgeBin = (argc > 1) ? argv[1] : "./SkyproHIDBridge";
     test_keymap();
     test_karabiner_bridge_loopback(bridgeBin);
     test_randomized_bridge_socket(bridgeBin);

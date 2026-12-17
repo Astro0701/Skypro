@@ -8,9 +8,20 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     private var statusItem: NSStatusItem?
     private var statusMenu: NSMenu?
+    private var updateMenuItem: NSMenuItem?
+    private var updateSepItem: NSMenuItem?
     private var statusInfoItem: NSMenuItem?
     private var mirrorMenuItem: NSMenuItem?
     private var vhidMenuItem: NSMenuItem?
+    private var openMenuItem: NSMenuItem?
+    private var logMenuItem: NSMenuItem?
+    private var checkUpdateMenuItem: NSMenuItem?
+    private var langMenuItem: NSMenuItem?
+    private var langAutoItem: NSMenuItem?
+    private var langZhItem: NSMenuItem?
+    private var langEnItem: NSMenuItem?
+    private var uninstallMenuItem: NSMenuItem?
+    private var quitMenuItem: NSMenuItem?
 
     private var mainWindow: NSWindow?
     private var hostingView: NSHostingView<SkyProRootView>?
@@ -42,6 +53,10 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         viewModel.onSnapshotUpdated = { [weak self] vm in
             self?.syncMenuAndWindow(vm)
+        }
+        L10n.shared.onChanged = { [weak self] in
+            guard let self = self else { return }
+            self.syncMenuAndWindow(self.viewModel)
         }
 
         setupStatusItem()
@@ -148,7 +163,6 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func setupStatusItem() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         item.button?.image = makePilotMenuBarIcon()
-        item.button?.toolTip = "SkyPro（左键打开面板 · 右键菜单）"
         item.button?.target = self
         item.button?.action = #selector(onStatusItemClicked)
         item.button?.sendAction(on: [.leftMouseUp, .rightMouseUp])
@@ -157,52 +171,119 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         let menu = NSMenu()
         menu.autoenablesItems = false
 
-        let stItem = NSMenuItem(title: "状态：未就绪", action: nil, keyEquivalent: "")
+        let updItem = NSMenuItem(title: "", action: #selector(onOpenUpdateMenu), keyEquivalent: "")
+        updItem.target = self
+        updItem.isHidden = true
+        menu.addItem(updItem)
+        updateMenuItem = updItem
+
+        let updSep = NSMenuItem.separator()
+        updSep.isHidden = true
+        menu.addItem(updSep)
+        updateSepItem = updSep
+
+        let stItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
         stItem.isEnabled = false
         menu.addItem(stItem)
         statusInfoItem = stItem
 
         menu.addItem(.separator())
 
-        let mItem = NSMenuItem(title: "防截屏镜像", action: #selector(onToggleMirrorMenu), keyEquivalent: "")
+        let mItem = NSMenuItem(title: "", action: #selector(onToggleMirrorMenu), keyEquivalent: "")
         mItem.target = self
         menu.addItem(mItem)
         mirrorMenuItem = mItem
 
-        let vItem = NSMenuItem(title: "内核虚拟 HID", action: #selector(onToggleVHIDMenu), keyEquivalent: "")
+        let vItem = NSMenuItem(title: "", action: #selector(onToggleVHIDMenu), keyEquivalent: "")
         vItem.target = self
         menu.addItem(vItem)
         vhidMenuItem = vItem
 
         menu.addItem(.separator())
 
-        let openItem = NSMenuItem(title: "打开 SkyPro 面板", action: #selector(onShowMainWindowMenu), keyEquivalent: "")
+        let openItem = NSMenuItem(title: "", action: #selector(onShowMainWindowMenu), keyEquivalent: "")
         openItem.target = self
         menu.addItem(openItem)
+        openMenuItem = openItem
 
-        let logItem = NSMenuItem(title: "复制运行日志", action: #selector(onCopyLogMenu), keyEquivalent: "")
+        let logItem = NSMenuItem(title: "", action: #selector(onCopyLogMenu), keyEquivalent: "")
         logItem.target = self
         menu.addItem(logItem)
+        logMenuItem = logItem
 
-        let uninstItem = NSMenuItem(title: "一键卸载内核驱动…", action: #selector(onUninstallDriverMenu), keyEquivalent: "")
+        let chkItem = NSMenuItem(title: "", action: #selector(onCheckUpdatesMenu), keyEquivalent: "")
+        chkItem.target = self
+        menu.addItem(chkItem)
+        checkUpdateMenuItem = chkItem
+
+        let langItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        let langSub = NSMenu()
+        let lAuto = NSMenuItem(title: "", action: #selector(onLangAutoMenu), keyEquivalent: "")
+        lAuto.target = self
+        langSub.addItem(lAuto)
+        langAutoItem = lAuto
+
+        let lZh = NSMenuItem(title: "简体中文", action: #selector(onLangZhMenu), keyEquivalent: "")
+        lZh.target = self
+        langSub.addItem(lZh)
+        langZhItem = lZh
+
+        let lEn = NSMenuItem(title: "English", action: #selector(onLangEnMenu), keyEquivalent: "")
+        lEn.target = self
+        langSub.addItem(lEn)
+        langEnItem = lEn
+
+        langItem.submenu = langSub
+        menu.addItem(langItem)
+        langMenuItem = langItem
+
+        let uninstItem = NSMenuItem(title: "", action: #selector(onUninstallDriverMenu), keyEquivalent: "")
         uninstItem.target = self
         menu.addItem(uninstItem)
+        uninstallMenuItem = uninstItem
 
         menu.addItem(.separator())
 
-        let quitItem = NSMenuItem(title: "退出 SkyPro", action: #selector(onQuitMenu), keyEquivalent: "q")
+        let quitItem = NSMenuItem(title: "", action: #selector(onQuitMenu), keyEquivalent: "q")
         quitItem.target = self
         menu.addItem(quitItem)
+        quitMenuItem = quitItem
 
         statusMenu = menu
     }
 
     private func syncMenuAndWindow(_ vm: SkyProViewModel) {
-        statusInfoItem?.title     = vm.allReady ? "状态：已就绪" : "状态：未就绪"
+        let l = L10n.shared
+
+        statusItem?.button?.toolTip = l.s("Skypro（左键打开面板 · 右键菜单）", "Skypro (Left-click panel · Right-click menu)")
+
+        if let newVer = vm.availableUpdateVersion {
+            updateMenuItem?.title = l.s("发现新版本 v\(newVer) — 前往下载…", "Update Available v\(newVer) — Download…")
+            updateMenuItem?.isHidden = false
+            updateSepItem?.isHidden = false
+        } else {
+            updateMenuItem?.isHidden = true
+            updateSepItem?.isHidden = true
+        }
+
+        statusInfoItem?.title = vm.allReady ? l.s("状态：已就绪", "Status: Ready") : l.s("状态：未就绪", "Status: Setup Required")
+        mirrorMenuItem?.title = l.s("防截屏镜像", "Window Capture Mirror")
+        vhidMenuItem?.title   = l.s("内核虚拟 HID", "Kernel Virtual HID")
         mirrorMenuItem?.isEnabled = vm.allReady
         vhidMenuItem?.isEnabled   = vm.allReady
         mirrorMenuItem?.state     = (vm.allReady && vm.mirrorEnabled) ? .on : .off
         vhidMenuItem?.state       = (vm.allReady && vm.vhidInputEnabled) ? .on : .off
+
+        openMenuItem?.title        = l.s("打开 Skypro 面板", "Open Skypro Panel")
+        logMenuItem?.title         = l.s("复制运行日志", "Copy Logs")
+        checkUpdateMenuItem?.title = l.s("检查更新…", "Check for Updates…")
+        langMenuItem?.title        = l.s("语言 / Language", "Language / 语言")
+        langAutoItem?.title        = l.systemAutoLabel
+        langAutoItem?.state        = (l.setting == .auto) ? .on : .off
+        langZhItem?.state          = (l.setting == .zh) ? .on : .off
+        langEnItem?.state          = (l.setting == .en) ? .on : .off
+        uninstallMenuItem?.title   = l.s("一键卸载内核驱动…", "Uninstall Kernel Driver…")
+        quitMenuItem?.title        = l.s("退出 Skypro", "Quit Skypro")
 
         if let w = mainWindow, lastWindowReadyState != vm.allReady {
             lastWindowReadyState = vm.allReady
@@ -226,7 +307,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                 backing: .buffered,
                 defer: false
             )
-            w.title = "SkyPro"
+            w.title = "Skypro"
             w.titlebarAppearsTransparent = true
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
@@ -274,6 +355,10 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
     }
 
+    @objc private func onOpenUpdateMenu() {
+        viewModel.openUpdateDownloadPage()
+    }
+
     @objc private func onShowMainWindowMenu() {
         showMainWindow()
     }
@@ -290,6 +375,22 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
     @objc private func onCopyLogMenu() {
         viewModel.copyRecentLogs()
+    }
+
+    @objc private func onCheckUpdatesMenu() {
+        viewModel.checkForUpdates(userInitiated: true)
+    }
+
+    @objc private func onLangAutoMenu() {
+        L10n.shared.setLanguage(.auto)
+    }
+
+    @objc private func onLangZhMenu() {
+        L10n.shared.setLanguage(.zh)
+    }
+
+    @objc private func onLangEnMenu() {
+        L10n.shared.setLanguage(.en)
     }
 
     @objc private func onUninstallDriverMenu() {

@@ -1,7 +1,7 @@
 #!/bin/bash
-# install_vhid.sh — One-click installer for SkyPro Kernel Virtual HID (Karabiner DriverKit v9.0.0)
+# install_vhid.sh — One-click installer for Skypro Kernel Virtual HID (Karabiner DriverKit v9.0.0)
 # Every installed system path (support dir, bridge binary, logs, LaunchDaemon labels & plists)
-# is UUID-randomized at install time so zero static paths exist outside /Applications/SkyPro.app.
+# is UUID-randomized at install time so zero static paths exist outside /Applications/Skypro.app.
 # Usage: sudo ./scripts/install_vhid.sh [--skip-activate] [local .pkg path]
 set -euo pipefail
 
@@ -79,6 +79,7 @@ cleanup_previous() {
     pkill -f "$old_support" 2>/dev/null || true
     rm -rf "$old_support"
   fi
+  pkill -x SkyproHIDBridge 2>/dev/null || true
   pkill -x SkyProHIDBridge 2>/dev/null || true
   pkill -x SkyDriverHIDBridge 2>/dev/null || true
   pkill -x Karabiner-VirtualHIDDevice-Daemon 2>/dev/null || true
@@ -92,7 +93,7 @@ cleanup_previous() {
 
 cleanup_previous
 
-# Generate fresh per-installation UUIDs for every path outside /Applications/SkyPro.app
+# Generate fresh per-installation UUIDs for every path outside /Applications/Skypro.app
 SUPPORT_UUID="$(new_uuid)"
 BIN_UUID="$(new_uuid)"
 EP_UUID="$(new_uuid)"
@@ -162,7 +163,7 @@ if [[ "$SKIP_ACTIVATE" -eq 0 ]]; then
     "$KARABINER_MGR" activate || true
   fi
 else
-  echo "--skip-activate specified; activation will be triggered from SkyPro GUI session."
+  echo "--skip-activate specified; activation will be triggered from Skypro GUI session."
 fi
 
 echo "=== [3/4] Installing UUID-randomized Karabiner Daemon LaunchDaemon ==="
@@ -197,9 +198,11 @@ launchctl kickstart -k "system/${KARABINER_LABEL}" || true
 echo "=== [4/4] Installing UUID-randomized HID Bridge LaunchDaemon ==="
 BRIDGE_SRC=""
 for cand in \
+  "$DIR/../MacOS/SkyproHIDBridge" \
+  "$DIR/SkyproHIDBridge" \
+  "$DIR/../SkyproHIDBridge" \
+  "$DIR/../Skypro.app/Contents/MacOS/SkyproHIDBridge" \
   "$DIR/../MacOS/SkyProHIDBridge" \
-  "$DIR/SkyProHIDBridge" \
-  "$DIR/../SkyProHIDBridge" \
   "$DIR/../SkyPro.app/Contents/MacOS/SkyProHIDBridge"; do
   if [[ -x "$cand" ]]; then
     BRIDGE_SRC="$cand"
@@ -207,7 +210,7 @@ for cand in \
   fi
 done
 if [[ -z "$BRIDGE_SRC" ]]; then
-  echo "SkyProHIDBridge executable not found; run ./build.sh first."
+  echo "SkyproHIDBridge executable not found; run ./build.sh first."
   exit 1
 fi
 cp "$BRIDGE_SRC" "$BRIDGE_DST"

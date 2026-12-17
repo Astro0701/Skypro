@@ -1,5 +1,5 @@
 #!/bin/bash
-# uninstall_vhid.sh — Complete one-click uninstaller for SkyPro Kernel Virtual HID & UUID LaunchDaemons
+# uninstall_vhid.sh — Complete one-click uninstaller for Skypro Kernel Virtual HID & UUID LaunchDaemons
 # Usage: sudo ./scripts/uninstall_vhid.sh [--skip-deactivate]
 set -euo pipefail
 
@@ -59,6 +59,7 @@ for plist in \
     rm -f "$plist"
   fi
 done
+pkill -x SkyproHIDBridge 2>/dev/null || true
 pkill -x SkyProHIDBridge 2>/dev/null || true
 pkill -x SkyDriverHIDBridge 2>/dev/null || true
 pkill -x Karabiner-VirtualHIDDevice-Daemon 2>/dev/null || true

@@ -1,6 +1,6 @@
-# SkyPro · Kernel Virtual HID Architecture
+# Skypro · Kernel Virtual HID Architecture
 
-SkyPro enforces **pure Kernel Virtual HID** on Apple Silicon macOS—user-space event field rewriting has been completely removed so synthetic input never relies on fragile `CGEvent` spoofing.
+Skypro enforces **pure Kernel Virtual HID** on Apple Silicon macOS—user-space event field rewriting has been completely removed so synthetic input never relies on fragile `CGEvent` spoofing.
 
 ---
 
@@ -8,30 +8,30 @@ SkyPro enforces **pure Kernel Virtual HID** on Apple Silicon macOS—user-space 
 
 Target applications on macOS inspect delivered `CGEvent` metadata (`f41` source PID, `f87` IOHID device ID, `f42` userData, `f45` stateID) at the application layer. Rewriting fields in user-space event taps still leaves event-layer artifacts and timing mismatches.
 
-SkyPro goes **one full architectural layer deeper**:
+Skypro goes **one full architectural layer deeper**:
 
 1. **Intercept & Drop Early**: A P-Core Mach real-time `CGEventTap` pipeline intercepts synthetic mouse/keyboard events before WindowServer commits them.
-2. **UUID-Isolated Root Bridge (`SkyProHIDBridge`)**: Installed under UUID-randomized `/Library/Application Support/<uuid>/<uuid>` and `/Library/LaunchDaemons/com.local.<uuid>.plist`. On every daemon start, it binds a fresh hidden UUIDv4 Unix socket (`/tmp/.<uuidv4>.sock`) and deletes it on exit.
-3. **Kernel IOHID Emission**: `SkyProHIDBridge` delivers the reports to the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0** DriverKit system extension. macOS `IOHID` natively synthesizes genuine hardware events from the kernel layer upward.
+2. **UUID-Isolated Root Bridge (`SkyproHIDBridge`)**: Installed under UUID-randomized `/Library/Application Support/<uuid>/<uuid>` and `/Library/LaunchDaemons/com.local.<uuid>.plist`. On every daemon start, it binds a fresh hidden UUIDv4 Unix socket (`/tmp/.<uuidv4>.sock`) and deletes it on exit.
+3. **Kernel IOHID Emission**: `SkyproHIDBridge` delivers the reports to the Apple-notarized open-source **Karabiner-DriverKit-VirtualHIDDevice v9.0.0** DriverKit system extension. macOS `IOHID` natively synthesizes genuine hardware events from the kernel layer upward.
 
 ---
 
 ## Mandatory 3-Prerequisite Gate
 
-SkyPro refuses to unlock window mirroring or input protection until **all 3 prerequisites** are active:
+Skypro refuses to unlock window mirroring or input protection until **all 3 prerequisites** are active:
 
 1. **Screen Recording** — required for `SkyLight` behind-window pixel mirroring.
 2. **Accessibility** — required for P-Core real-time `CGEventTap` interception.
 3. **Kernel Virtual HID Driver** — Karabiner DriverKit v9.0.0 installed, activated, and reporting both `kbd_ready = 1` and `pointing_ready = 1`.
 
-If any prerequisite is revoked or the driver is uninstalled, SkyPro immediately disables taps, clears all mirrors, and returns to the setup gate.
+If any prerequisite is revoked or the driver is uninstalled, Skypro immediately disables taps, clears all mirrors, and returns to the setup gate.
 
 ---
 
 ## One-Click Install & Complete Uninstall
 
 ### Install
-Click **One-Click Install** inside SkyPro's onboarding gate, or run:
+Click **One-Click Install** inside Skypro's onboarding gate, or run:
 ```bash
 sudo ./scripts/install_vhid.sh
 ```

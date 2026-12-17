@@ -1,3 +1,4 @@
+Skypro.app/
 SkyPro.app/
 SkyDriver.app/
 .build/
@@ -7,6 +8,7 @@ SkyDriver.app/
 *.jpeg
 *.log
 .DS_Store
+SkyproHIDBridge
 SkyProHIDBridge
 SkyDriverHIDBridge
 test_hid_protocols

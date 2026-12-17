@@ -5,15 +5,15 @@
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
 	<key>CFBundleExecutable</key>
-	<string>SkyPro</string>
+	<string>Skypro</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.skypro.app</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>SkyPro</string>
+	<string>Skypro</string>
 	<key>CFBundleDisplayName</key>
-	<string>SkyPro</string>
+	<string>Skypro</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
 	<key>CFBundlePackageType</key>
@@ -31,8 +31,8 @@
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>SkyPro requires Accessibility permission to intercept synthetic input and relay it through the Kernel Virtual HID driver.</string>
+	<string>Skypro requires Accessibility permission to intercept synthetic input and relay it through the Kernel Virtual HID driver.</string>
 	<key>NSScreenCaptureUsageDescription</key>
-	<string>SkyPro requires Screen Recording permission to mirror capture-protected windows via SkyLight.</string>
+	<string>Skypro requires Screen Recording permission to mirror capture-protected windows via SkyLight.</string>
 </dict>
 </plist>

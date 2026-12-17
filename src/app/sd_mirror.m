@@ -372,7 +372,7 @@ BOOL sdMirrorIsExcludedOwner(NSString *owner) {
     static dispatch_once_t onceToken;
     dispatch_once(&onceToken, ^{
         excluded = [[NSSet alloc] initWithObjects:
-            @"SkyPro", @"SkyDriver", @"Window Server",
+            @"Skypro", @"SkyPro", @"SkyDriver", @"Window Server",
             @"Dock", @"程序坞",
             @"ControlCenter", @"控制中心",
             @"NotificationCenter", @"通知中心",

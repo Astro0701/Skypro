@@ -6,28 +6,35 @@ enum DockPermissionKind {
     case screenRecording
     case accessibility
 
+    @MainActor
     var title: String {
+        let l = L10n.shared
         switch self {
-        case .screenRecording: return "屏幕录制授权"
-        case .accessibility:   return "辅助功能授权"
+        case .screenRecording: return l.s("屏幕录制授权", "Screen Recording Permission")
+        case .accessibility:   return l.s("辅助功能授权", "Accessibility Permission")
         }
     }
 
+    @MainActor
     var idleHint: String {
+        let l = L10n.shared
         switch self {
-        case .screenRecording: return "拖入上方「屏幕录制」列表并开启"
-        case .accessibility:   return "拖入上方「辅助功能」列表并开启"
+        case .screenRecording: return l.s("拖入上方「屏幕录制」列表并开启", "Drag into the Screen Recording list & enable")
+        case .accessibility:   return l.s("拖入上方「辅助功能」列表并开启", "Drag into the Accessibility list & enable")
         }
     }
 
+    @MainActor
     var draggingHint: String {
-        "松手放入上方列表即可"
+        L10n.shared.s("松手放入上方列表即可", "Drop onto the list above")
     }
 
+    @MainActor
     var successText: String {
+        let l = L10n.shared
         switch self {
-        case .screenRecording: return "屏幕录制已授权"
-        case .accessibility:   return "辅助功能已授权"
+        case .screenRecording: return l.s("屏幕录制已授权", "Screen Recording Granted")
+        case .accessibility:   return l.s("辅助功能已授权", "Accessibility Granted")
         }
     }
 
@@ -185,8 +192,9 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
             .font: NSFont.systemFont(ofSize: 10.5, weight: .bold),
             .foregroundColor: accentNSColor
         ]
-        ("SkyPro.app" as NSString).draw(at: NSPoint(x: 44, y: 23), withAttributes: titleAttrs)
-        ("按住拖上去 ↑" as NSString).draw(at: NSPoint(x: 44, y: 7), withAttributes: subAttrs)
+        ("Skypro.app" as NSString).draw(at: NSPoint(x: 44, y: 23), withAttributes: titleAttrs)
+        let subText = MainActor.assumeIsolated { L10n.shared.s("按住拖上去 ↑", "Drag up ↑") }
+        (subText as NSString).draw(at: NSPoint(x: 44, y: 7), withAttributes: subAttrs)
     }
 
     override func mouseDown(with event: NSEvent) {
@@ -247,12 +255,15 @@ final class DraggableAppChipNSView: NSView, NSDraggingSource {
 private struct DraggableAppChipRepresentable: NSViewRepresentable {
     let state: DockHelperState
     let accent: NSColor
+    let lang: ResolvedLanguage
 
     func makeNSView(context: Context) -> DraggableAppChipNSView {
         DraggableAppChipNSView(frame: NSRect(x: 0, y: 0, width: 132, height: 46), state: state, accent: accent)
     }
 
-    func updateNSView(_ nsView: DraggableAppChipNSView, context: Context) {}
+    func updateNSView(_ nsView: DraggableAppChipNSView, context: Context) {
+        nsView.needsDisplay = true
+    }
 }
 
 // MARK: - Clean, Solid White Dock Content View (Zero Transparency, Big Upward Arrow)
@@ -260,6 +271,7 @@ private struct DraggableAppChipRepresentable: NSViewRepresentable {
 private struct PermissionDockCardView: View {
     let kind: DockPermissionKind
     @ObservedObject var state: DockHelperState
+    @ObservedObject private var l10n = L10n.shared
     let onClose: () -> Void
 
     private let inkPrimary   = Color(red: 0.06, green: 0.09, blue: 0.16)
@@ -279,7 +291,7 @@ private struct PermissionDockCardView: View {
                     .foregroundStyle(state.isGrantedSuccess ? Color(red: 0.04, green: 0.62, blue: 0.38) : inkPrimary)
 
                 Text(state.isGrantedSuccess
-                     ? "权限已生效"
+                     ? l10n.s("权限已生效", "Permission active")
                      : (state.isDragging ? kind.draggingHint : kind.idleHint))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(inkSecondary)
@@ -289,7 +301,7 @@ private struct PermissionDockCardView: View {
             Spacer(minLength: 6)
 
             if !state.isGrantedSuccess {
-                DraggableAppChipRepresentable(state: state, accent: kind.accentNSColor)
+                DraggableAppChipRepresentable(state: state, accent: kind.accentNSColor, lang: l10n.lang)
                     .frame(width: 132, height: 46)
             }
 
@@ -299,7 +311,7 @@ private struct PermissionDockCardView: View {
                     .foregroundStyle(Color(red: 0.62, green: 0.68, blue: 0.76))
             }
             .buttonStyle(.plain)
-            .help("关闭引导")
+            .help(l10n.s("关闭引导", "Dismiss"))
         }
         .padding(.horizontal, 14)
         .frame(width: 472, height: 68)

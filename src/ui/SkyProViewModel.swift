@@ -4,6 +4,8 @@ import Foundation
 
 @MainActor
 final class SkyProViewModel: ObservableObject {
+    let appVersion: String = AppVersion.current
+
     @Published var screenRecordingReady = false
     @Published var accessibilityReady = false
     @Published var vhidReady = false
@@ -20,12 +22,18 @@ final class SkyProViewModel: ObservableObject {
     @Published var isDriverBusy = false
     @Published var toastMessage: String?
 
+    @Published var availableUpdateVersion: String?
+    @Published var availableUpdateURL: URL?
+    @Published var isCheckingUpdates = false
+
     var onSnapshotUpdated: ((SkyProViewModel) -> Void)?
 
     private var pollTimer: Timer?
     private var currentPollInterval: TimeInterval = 0
     private var isWindowVisible = true
     private var toastClearTask: Task<Void, Never>?
+    private var updateTask: Task<Void, Never>?
+    private var didAutoCheckUpdates = false
     private var pollTickCount = 0
     private var screenRecAuthPending = false
     private var tccProbeInFlight = false
@@ -33,9 +41,12 @@ final class SkyProViewModel: ObservableObject {
     private var hasNotifiedObserverOnce = false
     private let actionQueue = DispatchQueue(label: "com.skypro.ui.actions", qos: .userInitiated)
 
+    private var l10n: L10n { L10n.shared }
+
     func start() {
         refreshNow(forceNotify: true)
         reschedulePollTimerIfNeeded()
+        scheduleAutoUpdateCheckIfNeeded()
     }
 
     func stop() {
@@ -43,6 +54,7 @@ final class SkyProViewModel: ObservableObject {
         pollTimer = nil
         currentPollInterval = 0
         toastClearTask?.cancel()
+        updateTask?.cancel()
         PermissionDockController.shared.dismiss()
     }
 
@@ -74,7 +86,6 @@ final class SkyProViewModel: ObservableObject {
                 self?.refreshNow()
             }
         }
-        // Allow macOS timer coalescing to save battery/CPU wakeups
         t.tolerance = target * 0.25
         pollTimer = t
     }
@@ -96,7 +107,7 @@ final class SkyProViewModel: ObservableObject {
 
         var chromeChanged = false
 
-        // Diff-before-publish: NEVER trigger SwiftUI objectWillChange unless value actually changed!
+        // Diff-before-publish: never trigger SwiftUI redraws unless value actually changed
         if screenRecordingReady   != nextSR     { screenRecordingReady   = nextSR }
         if accessibilityReady     != nextAX     { accessibilityReady     = nextAX }
         if vhidBridgeOnline       != nextOnline { vhidBridgeOnline       = nextOnline }
@@ -116,9 +127,6 @@ final class SkyProViewModel: ObservableObject {
             onSnapshotUpdated?(self)
         }
 
-        // macOS caches CGPreflightScreenCaptureAccess()==false for the lifetime of a running process.
-        // Only while the user is actively authorizing Screen Recording, probe `--check-tcc` every ~2.4s
-        // and auto-relaunch the moment macOS records the grant.
         pollTickCount += 1
         if !screenRecordingReady && screenRecAuthPending && !autoRestartTriggered && !tccProbeInFlight && (pollTickCount % 4 == 0) {
             probeFreshScreenRecordingGrant()
@@ -131,6 +139,147 @@ final class SkyProViewModel: ObservableObject {
             probeFreshScreenRecordingGrant()
         }
     }
+
+    // MARK: - Lightweight GitHub Release Update Checker
+
+    nonisolated private static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/tu95/skydriver/releases/latest")!
+    nonisolated private static let releasesFallbackURL = URL(string: "https://github.com/tu95/skydriver/releases/latest")!
+
+    private struct GitHubReleasePayload: Decodable {
+        let tag_name: String
+        let html_url: String?
+    }
+
+    private func scheduleAutoUpdateCheckIfNeeded() {
+        guard !didAutoCheckUpdates else { return }
+        didAutoCheckUpdates = true
+        updateTask = Task { @MainActor [weak self] in
+            // Wait 2.5s after launch so startup stays instantaneous
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            guard !Task.isCancelled else { return }
+            self?.checkForUpdates(userInitiated: false)
+        }
+    }
+
+    func checkForUpdates(userInitiated: Bool) {
+        guard !isCheckingUpdates else { return }
+        isCheckingUpdates = true
+        if userInitiated {
+            showToast(l10n.s("正在检查更新…", "Checking for updates…"), duration: 4.0)
+        }
+
+        let curVer = appVersion
+        Task { [weak self] in
+            let result = await Self.fetchLatestRelease(currentVersion: curVer)
+            await MainActor.run {
+                guard let self = self else { return }
+                self.isCheckingUpdates = false
+
+                switch result {
+                case .updateAvailable(let latestVer, let url):
+                    let changed = (self.availableUpdateVersion != latestVer)
+                    self.availableUpdateVersion = latestVer
+                    self.availableUpdateURL = url
+                    if changed {
+                        self.onSnapshotUpdated?(self)
+                    }
+                    sdCoreLogMessage("update available: v\(latestVer) (current v\(curVer))")
+                    if userInitiated {
+                        self.presentUpdateAlert(version: latestVer, url: url)
+                    } else {
+                        self.showToast(
+                            self.l10n.s("发现新版本 v\(latestVer)，点击顶部更新", "Update available: v\(latestVer)"),
+                            duration: 6.0
+                        )
+                    }
+
+                case .upToDate:
+                    if self.availableUpdateVersion != nil {
+                        self.availableUpdateVersion = nil
+                        self.availableUpdateURL = nil
+                        self.onSnapshotUpdated?(self)
+                    }
+                    if userInitiated {
+                        self.showToast(
+                            self.l10n.s("当前已是最新版本 (v\(curVer))", "You're up to date (v\(curVer))")
+                        )
+                    }
+
+                case .failed(let reason):
+                    sdCoreLogMessage("update check skipped/failed: \(reason)")
+                    if userInitiated {
+                        self.showToast(
+                            self.l10n.s("检查更新失败，请稍后重试", "Update check failed")
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    func openUpdateDownloadPage() {
+        let target = availableUpdateURL ?? Self.releasesFallbackURL
+        NSWorkspace.shared.open(target)
+    }
+
+    private func presentUpdateAlert(version: String, url: URL) {
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = l10n.s("发现 Skypro 新版本 v\(version)", "Skypro v\(version) is Available")
+        alert.informativeText = l10n.s(
+            "当前版本为 v\(appVersion)，建议前往 GitHub Releases 下载最新安装包。",
+            "You are running v\(appVersion). Download the latest release from GitHub Releases."
+        )
+        alert.addButton(withTitle: l10n.s("前往下载", "Download"))
+        alert.addButton(withTitle: l10n.s("稍后", "Later"))
+        NSApp.activate(ignoringOtherApps: true)
+        if alert.runModal() == .alertFirstButtonReturn {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    private enum UpdateCheckResult: Sendable {
+        case updateAvailable(version: String, url: URL)
+        case upToDate
+        case failed(String)
+    }
+
+    private nonisolated static func fetchLatestRelease(currentVersion: String) async -> UpdateCheckResult {
+        let cfg = URLSessionConfiguration.ephemeral
+        cfg.timeoutIntervalForRequest = 8
+        cfg.timeoutIntervalForResource = 10
+        cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+        let session = URLSession(configuration: cfg)
+        defer { session.finishTasksAndInvalidate() }
+
+        var req = URLRequest(url: latestReleaseAPIURL)
+        req.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        req.setValue("Skypro/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        do {
+            let (data, resp) = try await session.data(for: req)
+            guard let http = resp as? HTTPURLResponse else {
+                return .failed("non-http response")
+            }
+            if http.statusCode == 404 {
+                return .upToDate
+            }
+            guard (200...299).contains(http.statusCode) else {
+                return .failed("http \(http.statusCode)")
+            }
+            let payload = try JSONDecoder().decode(GitHubReleasePayload.self, from: data)
+            let remoteNorm = AppVersion.normalized(payload.tag_name)
+            if AppVersion.isNewer(remoteNorm, than: currentVersion) {
+                let targetURL = payload.html_url.flatMap { URL(string: $0) } ?? releasesFallbackURL
+                return .updateAvailable(version: remoteNorm, url: targetURL)
+            }
+            return .upToDate
+        } catch {
+            return .failed(error.localizedDescription)
+        }
+    }
+
+    // MARK: - Fresh TCC Probe
 
     private nonisolated static func checkFreshScreenRecordingSync() -> Bool {
         guard let execPath = Bundle.main.executablePath else { return false }
@@ -160,7 +309,10 @@ final class SkyProViewModel: ObservableObject {
                 self.tccProbeInFlight = false
                 if freshSR && !self.screenRecordingReady && !self.autoRestartTriggered {
                     self.autoRestartTriggered = true
-                    self.showToast("检测到屏幕录制已授权，正在自动重启生效…", duration: 2.0)
+                    self.showToast(
+                        self.l10n.s("检测到屏幕录制已授权，正在重启生效…", "Screen Recording granted, restarting…"),
+                        duration: 2.0
+                    )
                     try? await Task.sleep(nanoseconds: 300_000_000)
                     self.restartApp()
                 }
@@ -212,10 +364,12 @@ final class SkyProViewModel: ObservableObject {
     func authorizeScreenRecording() {
         screenRecAuthPending = true
         if !screenRecordingReady {
-            // Check fresh TCC first so clicking again after granting restarts immediately instead of wiping!
             if Self.checkFreshScreenRecordingSync() {
                 autoRestartTriggered = true
-                showToast("屏幕录制已授权，正在重启生效…", duration: 2.0)
+                showToast(
+                    l10n.s("屏幕录制已授权，正在重启生效…", "Screen Recording granted, restarting…"),
+                    duration: 2.0
+                )
                 restartApp()
                 return
             }
@@ -226,10 +380,11 @@ final class SkyProViewModel: ObservableObject {
             NSWorkspace.shared.open(url)
         }
         PermissionDockController.shared.show(for: .screenRecording) { [weak self] in
-            self?.refreshNow(forceNotify: true)
-            self?.showToast("屏幕录制权限已就绪")
+            guard let self = self else { return }
+            self.refreshNow(forceNotify: true)
+            self.showToast(self.l10n.s("屏幕录制权限已就绪", "Screen Recording ready"))
         }
-        showToast("请把 SkyPro 拖入上方列表并开启")
+        showToast(l10n.s("请把 Skypro 拖入上方列表并开启", "Drag Skypro into the list above and enable it"))
     }
 
     func authorizeAccessibility() {
@@ -241,10 +396,11 @@ final class SkyProViewModel: ObservableObject {
             NSWorkspace.shared.open(url)
         }
         PermissionDockController.shared.show(for: .accessibility) { [weak self] in
-            self?.refreshNow(forceNotify: true)
-            self?.showToast("辅助功能权限已就绪")
+            guard let self = self else { return }
+            self.refreshNow(forceNotify: true)
+            self.showToast(self.l10n.s("辅助功能权限已就绪", "Accessibility ready"))
         }
-        showToast("请把 SkyPro 拖入上方列表并开启")
+        showToast(l10n.s("请把 Skypro 拖入上方列表并开启", "Drag Skypro into the list above and enable it"))
     }
 
     func openDriverExtensionSettings() {
@@ -261,23 +417,25 @@ final class SkyProViewModel: ObservableObject {
 
     var driverActionTitle: String {
         if vhidBridgeOnline && vhidKarabinerConnected && !vhidVersionMismatch {
-            return "去授权"
+            return l10n.s("去授权", "Approve")
         }
         if vhidBridgeOnline && vhidKarabinerConnected && vhidVersionMismatch {
-            return "重装"
+            return l10n.s("重装", "Reinstall")
         }
-        return "一键安装"
+        return l10n.s("一键安装", "Install")
     }
 
     var driverSubStatus: String {
-        if vhidReady { return "DriverKit 内核虚拟键鼠已就绪" }
+        if vhidReady {
+            return l10n.s("DriverKit 内核虚拟键鼠已就绪", "DriverKit virtual HID ready")
+        }
         if vhidBridgeOnline && vhidKarabinerConnected && !vhidVersionMismatch {
-            return "已安装 · 请在系统设置允许驱动程序扩展"
+            return l10n.s("已安装 · 请在系统设置允许驱动程序扩展", "Installed · approve in Driver Extensions")
         }
         if vhidBridgeOnline && vhidKarabinerConnected && vhidVersionMismatch {
-            return "版本不匹配 · 需重新安装 v9.0.0"
+            return l10n.s("版本不匹配 · 需重新安装 v9.0.0", "Version mismatch · reinstall v9.0.0")
         }
-        return "离线内置驱动 · 免关 SIP 一键安装"
+        return l10n.s("离线内置驱动 · 免关 SIP 一键安装", "Bundled offline driver · SIP stays on")
     }
 
     func installOrAuthorizeVHID() {
@@ -289,7 +447,7 @@ final class SkyProViewModel: ObservableObject {
         let shouldOnlyActivate = mgrExists && vhidBridgeOnline && vhidKarabinerConnected && !vhidVersionMismatch
 
         if shouldOnlyActivate {
-            showToast("正在请求激活 DriverKit 驱动扩展…", duration: 6.0)
+            showToast(l10n.s("正在请求激活 DriverKit 驱动扩展…", "Activating DriverKit extension…"), duration: 6.0)
             actionQueue.async { [weak self] in
                 _ = Self.runKarabinerManager("activate")
                 usleep(700_000)
@@ -299,10 +457,13 @@ final class SkyProViewModel: ObservableObject {
                     self.isDriverBusy = false
                     self.refreshNow(forceNotify: true)
                     if self.vhidReady {
-                        self.showToast("内核虚拟 HID 驱动已就绪")
+                        self.showToast(self.l10n.s("内核虚拟 HID 驱动已就绪", "Kernel Virtual HID ready"))
                     } else {
                         self.openDriverExtensionSettings()
-                        self.showToast("请在系统设置 → 登录项与扩展 → 驱动程序扩展中允许")
+                        self.showToast(self.l10n.s(
+                            "请在系统设置 → 登录项与扩展 → 驱动程序扩展中允许",
+                            "Approve in System Settings → Login Items & Extensions → Driver Extensions"
+                        ))
                     }
                 }
             }
@@ -311,16 +472,20 @@ final class SkyProViewModel: ObservableObject {
 
         guard let scriptPath = Self.findBundledResource("install_vhid.sh") else {
             isDriverBusy = false
-            showToast("未找到内置安装脚本 install_vhid.sh")
+            showToast(l10n.s("未找到内置安装脚本 install_vhid.sh", "Bundled install_vhid.sh not found"))
             return
         }
 
-        showToast("请在系统弹窗中授权安装内核驱动…", duration: 15.0)
+        showToast(l10n.s("请在系统弹窗中授权安装内核驱动…", "Approve admin prompt to install kernel driver…"), duration: 15.0)
+        let promptStr = l10n.s(
+            "Skypro 需要管理员权限安装 Karabiner 内核虚拟 HID 驱动与后台服务",
+            "Skypro needs administrator privileges to install the Karabiner Kernel Virtual HID driver"
+        )
         actionQueue.async { [weak self] in
             let (rc, errStr) = Self.runPrivilegedScript(
                 scriptPath: scriptPath,
                 args: "--skip-activate",
-                prompt: "SkyPro 需要管理员权限安装 Karabiner 内核虚拟 HID 驱动与后台服务"
+                prompt: promptStr
             )
             if rc != 0 {
                 sdCoreLogMessage("one-click vhid install failed rc=\(rc) err=\(errStr)")
@@ -328,7 +493,9 @@ final class SkyProViewModel: ObservableObject {
                     guard let self = self else { return }
                     self.isDriverBusy = false
                     let canceled = errStr.contains("-128") || errStr.contains("User canceled")
-                    self.showToast(canceled ? "已取消驱动安装" : "驱动安装失败，可复制日志排查")
+                    self.showToast(canceled
+                        ? self.l10n.s("已取消驱动安装", "Driver installation canceled")
+                        : self.l10n.s("驱动安装失败，可复制日志排查", "Driver install failed — copy logs for details"))
                 }
                 return
             }
@@ -342,10 +509,10 @@ final class SkyProViewModel: ObservableObject {
                 self.isDriverBusy = false
                 self.refreshNow(forceNotify: true)
                 if self.vhidReady {
-                    self.showToast("内核虚拟 HID 驱动安装并激活成功")
+                    self.showToast(self.l10n.s("内核虚拟 HID 驱动安装并激活成功", "Kernel Virtual HID installed & activated"))
                 } else {
                     self.openDriverExtensionSettings()
-                    self.showToast("安装完成，请在系统设置允许驱动程序扩展")
+                    self.showToast(self.l10n.s("安装完成，请在系统设置允许驱动程序扩展", "Installed — approve in Driver Extensions"))
                 }
             }
         }
@@ -355,29 +522,43 @@ final class SkyProViewModel: ObservableObject {
         guard !isDriverBusy else { return }
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "确认一键卸载内核虚拟 HID 驱动？"
-        alert.informativeText = """
-        将完整停用并清理以下全部组件：
-        • Karabiner-DriverKit-VirtualHIDDevice 系统扩展
-        • 全部随机 UUID 与历史 LaunchDaemon 后台服务
-        • 安装期 UUID 支持目录、桥接程序、Socket 与守护日志
+        alert.messageText = l10n.s("确认一键卸载内核虚拟 HID 驱动？", "Uninstall Kernel Virtual HID Driver?")
+        alert.informativeText = l10n.s(
+            """
+            将完整停用并清理以下全部组件：
+            • Karabiner-DriverKit-VirtualHIDDevice 系统扩展
+            • 全部随机 UUID 与历史 LaunchDaemon 后台服务
+            • 安装期 UUID 支持目录、桥接程序、Socket 与守护日志
 
-        卸载后 SkyPro 将锁定功能，直到重新安装内核驱动。
-        """
-        alert.addButton(withTitle: "确认卸载")
-        alert.addButton(withTitle: "取消")
+            卸载后 Skypro 将锁定功能，直到重新安装内核驱动。
+            """,
+            """
+            This will deactivate and completely remove:
+            • Karabiner-DriverKit-VirtualHIDDevice system extension
+            • All UUID & legacy LaunchDaemons
+            • UUID support directory, bridge binary, socket, and daemon logs
+
+            Skypro will lock until the kernel driver is reinstalled.
+            """
+        )
+        alert.addButton(withTitle: l10n.s("确认卸载", "Uninstall"))
+        alert.addButton(withTitle: l10n.s("取消", "Cancel"))
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return }
 
         guard let scriptPath = Self.findBundledResource("uninstall_vhid.sh") else {
-            showToast("未找到内置卸载脚本 uninstall_vhid.sh")
+            showToast(l10n.s("未找到内置卸载脚本 uninstall_vhid.sh", "Bundled uninstall_vhid.sh not found"))
             return
         }
 
         isDriverBusy = true
         sdCoreForceLockAndClearMirrors()
         refreshNow(forceNotify: true)
-        showToast("正在停用并彻底卸载内核驱动…", duration: 15.0)
+        showToast(l10n.s("正在停用并彻底卸载内核驱动…", "Deactivating & uninstalling kernel driver…"), duration: 15.0)
+        let promptStr = l10n.s(
+            "Skypro 需要管理员权限完整卸载内核虚拟 HID 驱动与后台服务",
+            "Skypro needs administrator privileges to uninstall the Kernel Virtual HID driver"
+        )
 
         actionQueue.async { [weak self] in
             _ = Self.runKarabinerManager("deactivate")
@@ -386,7 +567,7 @@ final class SkyProViewModel: ObservableObject {
             let (rc, errStr) = Self.runPrivilegedScript(
                 scriptPath: scriptPath,
                 args: "--skip-deactivate",
-                prompt: "SkyPro 需要管理员权限完整卸载内核虚拟 HID 驱动与后台服务"
+                prompt: promptStr
             )
             sdCoreProbeVHIDNow()
 
@@ -395,11 +576,13 @@ final class SkyProViewModel: ObservableObject {
                 self.isDriverBusy = false
                 self.refreshNow(forceNotify: true)
                 if rc == 0 {
-                    self.showToast("内核驱动与全部残留已完整卸载")
+                    self.showToast(self.l10n.s("内核驱动与全部残留已完整卸载", "Kernel driver completely uninstalled"))
                 } else {
                     sdCoreLogMessage("one-click vhid uninstall failed rc=\(rc) err=\(errStr)")
                     let canceled = errStr.contains("-128") || errStr.contains("User canceled")
-                    self.showToast(canceled ? "已取消卸载" : "卸载失败，可复制日志排查")
+                    self.showToast(canceled
+                        ? self.l10n.s("已取消卸载", "Uninstall canceled")
+                        : self.l10n.s("卸载失败，可复制日志排查", "Uninstall failed — copy logs for details"))
                 }
             }
         }
@@ -409,7 +592,7 @@ final class SkyProViewModel: ObservableObject {
 
     func copyRecentLogs() {
         guard let cstr = sdCoreLogFilePath(), cstr[0] != 0 else {
-            showToast("暂无运行日志")
+            showToast(l10n.s("暂无运行日志", "No logs available"))
             return
         }
         let logPath = String(cString: cstr)
@@ -435,11 +618,11 @@ final class SkyProViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    self.showToast("当前日志为空")
+                    self.showToast(self.l10n.s("当前日志为空", "Log file is empty"))
                 } else {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(text, forType: .string)
-                    self.showToast("已复制运行日志到剪贴板")
+                    self.showToast(self.l10n.s("已复制运行日志到剪贴板", "Logs copied to clipboard"))
                 }
             }
         }
