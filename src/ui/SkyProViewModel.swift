@@ -142,8 +142,8 @@ final class SkyProViewModel: ObservableObject {
 
     // MARK: - Lightweight GitHub Release Update Checker
 
-    nonisolated private static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/tu95/skydriver/releases/latest")!
-    nonisolated private static let releasesFallbackURL = URL(string: "https://github.com/tu95/skydriver/releases/latest")!
+    nonisolated private static let latestReleaseAPIURL = URL(string: "https://api.github.com/repos/tu95/Skypro/releases/latest")!
+    nonisolated private static let releasesFallbackURL = URL(string: "https://github.com/tu95/Skypro/releases/latest")!
 
     private struct GitHubReleasePayload: Decodable {
         let tag_name: String
