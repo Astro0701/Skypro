@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" width="92" height="92" alt="Skypro Logo" />
+
 # Skypro
 
 **Native macOS system-boundary middleware for behind-window capture mirroring & pure Kernel Virtual HID input.**<br/>

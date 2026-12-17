@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/logo.png" width="92" height="92" alt="Skypro Logo" />
+
 # Skypro
 
 **原生 macOS 系统边界工具：底层窗口防截屏镜像 + 纯内核 DriverKit 虚拟 HID 输入**<br/>
