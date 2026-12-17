@@ -539,7 +539,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         }
         host.layoutSubtreeIfNeeded()
         let fit = host.fittingSize
-        let h = max(180, ceil(fit.height))
+        let h = max(140, ceil(fit.height))
         host.frame = NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: h)
         host.autoresizingMask = [.width, .height]
         p.contentView = host
@@ -600,7 +600,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func reanchorPanel(animate: Bool) {
         guard let p = mainPanel, let host = hostingView else { return }
         host.layoutSubtreeIfNeeded()
-        let h = max(180, ceil(host.fittingSize.height))
+        let h = max(140, ceil(host.fittingSize.height))
         let targetFrame = computeAnchoredFrame(forWidth: SkyProWindowMetrics.width, height: h)
         if abs(p.frame.origin.x - targetFrame.origin.x) > 0.5 ||
            abs(p.frame.origin.y - targetFrame.origin.y) > 0.5 ||

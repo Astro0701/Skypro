@@ -351,12 +351,15 @@ final class SkyProViewModel: ObservableObject {
         allReady && (mirrorEnabled || vhidInputEnabled)
     }
 
-    func toggleAllProtection() {
+    func setAllProtectionEnabled(_ enabled: Bool) {
         guard allReady else { return }
-        let next = !isProtectionActive
-        sdCoreSetMirrorEnabled(next)
-        sdCoreSetVHIDInputEnabled(next)
+        sdCoreSetMirrorEnabled(enabled)
+        sdCoreSetVHIDInputEnabled(enabled)
         refreshNow(forceNotify: true)
+    }
+
+    func toggleAllProtection() {
+        setAllProtectionEnabled(!isProtectionActive)
     }
 
     // MARK: - Permissions (with System Settings Docked Drag Helper)

@@ -286,101 +286,56 @@ struct SkyProRootView: View {
         .padding(.vertical, 10)
     }
 
-    // MARK: - State B: Unlocked Minimal Control Dashboard (2 switches ONLY)
+    // MARK: - State B: Unlocked Minimal Control Dashboard (1 Master Switch)
 
     private var unlockedDashboard: some View {
-        VStack(spacing: 8) {
-            BrightCard {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9.5, style: .continuous)
-                            .fill(vm.mirrorEnabled ? SkyTheme.skyBlue.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: "rectangle.on.rectangle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(vm.mirrorEnabled ? SkyTheme.skyBlue : SkyTheme.inkSecondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        Text(l10n.s("防截屏窗口镜像", "Window Capture Mirror"))
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(SkyTheme.inkPrimary)
-                        Text(mirrorSubtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(SkyTheme.inkSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Toggle("", isOn: Binding(
-                        get: { vm.mirrorEnabled },
-                        set: { vm.setMirrorEnabled($0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(SkyTheme.skyBlue)
-                    .labelsHidden()
+        let active = vm.isProtectionActive
+        return BrightCard {
+            HStack(spacing: 12) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(active ? SkyTheme.emerald.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
+                        .frame(width: 38, height: 38)
+                    Image(systemName: active ? "bolt.shield.fill" : "shield.slash")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(active ? SkyTheme.emerald : SkyTheme.inkSecondary)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-            }
 
-            BrightCard {
-                HStack(spacing: 11) {
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 9.5, style: .continuous)
-                            .fill(vm.vhidInputEnabled ? SkyTheme.emerald.opacity(0.14) : Color(red: 0.94, green: 0.95, blue: 0.97))
-                            .frame(width: 34, height: 34)
-                        Image(systemName: "cpu.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(vm.vhidInputEnabled ? SkyTheme.emerald : SkyTheme.inkSecondary)
-                    }
-
-                    VStack(alignment: .leading, spacing: 1.5) {
-                        HStack(spacing: 5) {
-                            Text(l10n.s("内核虚拟 HID", "Kernel Virtual HID"))
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(SkyTheme.inkPrimary)
-                            Text("IOHID")
-                                .font(.system(size: 9.5, weight: .bold, design: .monospaced))
-                                .padding(.horizontal, 5.5)
-                                .padding(.vertical, 1.5)
-                                .background(Capsule().fill(SkyTheme.emerald.opacity(0.13)))
-                                .foregroundStyle(SkyTheme.emerald)
-                        }
-                        Text(vm.vhidInputEnabled
-                             ? l10n.s("运行中 · 原生内核硬件事件", "Active · native kernel hardware input")
-                             : l10n.s("已关闭", "Off"))
-                            .font(.system(size: 11))
-                            .foregroundStyle(SkyTheme.inkSecondary)
-                            .lineLimit(1)
-                    }
-
-                    Spacer()
-
-                    Toggle("", isOn: Binding(
-                        get: { vm.vhidInputEnabled },
-                        set: { vm.setVHIDInputEnabled($0) }
-                    ))
-                    .toggleStyle(.switch)
-                    .controlSize(.small)
-                    .tint(SkyTheme.emerald)
-                    .labelsHidden()
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(l10n.s("一键开启保护", "Skypro Protection"))
+                        .font(.system(size: 13.5, weight: .semibold))
+                        .foregroundStyle(SkyTheme.inkPrimary)
+                    Text(masterSubtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(active ? SkyTheme.emerald : SkyTheme.inkSecondary)
+                        .lineLimit(1)
                 }
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
+
+                Spacer(minLength: 6)
+
+                Toggle("", isOn: Binding(
+                    get: { vm.isProtectionActive },
+                    set: { vm.setAllProtectionEnabled($0) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.regular)
+                .tint(SkyTheme.emerald)
+                .labelsHidden()
             }
+            .padding(.horizontal, 13)
+            .padding(.vertical, 12)
         }
     }
 
-    private var mirrorSubtitle: String {
-        if !vm.mirrorEnabled { return l10n.s("已关闭", "Off") }
+    private var masterSubtitle: String {
+        if !vm.isProtectionActive {
+            return l10n.s("已关闭 · 防截屏镜像 + 内核虚拟 HID", "Off · Window Mirror + Kernel HID")
+        }
         if vm.protectedWindows > 0 {
             let n = vm.protectedWindows
-            return l10n.s("运行中 · 已保护 \(n) 个窗口", "Active · mirroring \(n) window\(n > 1 ? "s" : "")")
+            return l10n.s("运行中 · 已镜像 \(n) 窗 · 内核 HID", "Active · \(n) mirror\(n > 1 ? "s" : "") · Kernel HID")
         }
-        return l10n.s("已开启 · 自动发现防截屏窗口", "On · auto-detects protected windows")
+        return l10n.s("运行中 · 防截屏镜像 + 内核虚拟 HID", "Active · Window Mirror + Kernel HID")
     }
 
     // MARK: - Minimal Footer (Copy Logs + Compact Menu with Language & Update)
@@ -494,8 +449,9 @@ struct SkyProRootView: View {
         if let toast = vm.toastMessage, !toast.isEmpty {
             return toast
         }
-        return vm.allReady
-            ? l10n.s("运行正常", "Running")
-            : l10n.s("3 项就绪后自动解锁", "3 items required to unlock")
+        if !vm.allReady {
+            return l10n.s("3 项就绪后自动解锁", "3 items required to unlock")
+        }
+        return vm.isProtectionActive ? l10n.s("运行正常", "Running") : l10n.s("已暂停", "Paused")
     }
 }
