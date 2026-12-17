@@ -24,7 +24,7 @@ Ready-to-paste launch assets for **Product Hunt**, **Hacker News (Show HN)**, **
 - `Open Source`
 
 ### Gallery Slides Order (Recommended)
-1. **Hero Slide**: `docs/assets/architecture-exploded.png` (Two-column exploded diagram showing Screen Capture Mirroring on the left and Kernel Virtual HID below the Input Detection Layer on the right).
+1. **Hero Slide**: `docs/assets/architecture-exploded.webp` (Two-column exploded diagram showing Screen Capture Mirroring on the left and Kernel Virtual HID below the Input Detection Layer on the right).
 2. **Slide 2**: Screenshot of SkyPro's clean macOS popover UI (3-gate onboarding → unlocked dark/light mode card).
 3. **Slide 3**: Terminal demo showing `make test` + randomized control socket discovery (`defaults read com.skypro.app SDControlSocketPath`) + 32-case E2E green output.
 4. **Slide 4**: One-click DriverKit install & complete one-click uninstall flow (zero SIP disable).
@@ -83,7 +83,7 @@ Ready-to-paste launch assets for **Product Hunt**, **Hacker News (Show HN)**, **
 > - Zero SIP disable
 > - Pure DriverKit Kernel Virtual HID
 >
-> 🧵👇 [attach `docs/assets/architecture-exploded.png`]
+> 🧵👇 [attach `docs/assets/architecture-exploded.webp`]
 
 **Tweet 2 (Architecture):**
 > Most tools fight at the app layer and break on every update.

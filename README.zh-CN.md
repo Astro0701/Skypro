@@ -27,7 +27,7 @@
 
 ## 架构原理：为什么越底层，越原生？
 
-![SkyPro 架构原理拆解 — 底层窗口镜像与内核虚拟 HID](docs/assets/architecture-exploded-zh.png)
+![SkyPro 架构原理拆解 — 底层窗口镜像与内核虚拟 HID](docs/assets/architecture-exploded-zh.webp)
 
 市面上大多数方案都在应用层硬碰硬——注入 dylib、Hook 函数，或者在事件层勉强改写 `CGEvent` 字段。这些手段不仅脆弱、破坏签名，还极易被校验逻辑识破。
 

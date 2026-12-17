@@ -27,7 +27,7 @@
 
 ## Architecture: Why Operating Lower Changes Everything
 
-![SkyPro Architecture — Behind-Window Mirroring & Kernel Virtual HID](docs/assets/architecture-exploded.png)
+![SkyPro Architecture — Behind-Window Mirroring & Kernel Virtual HID](docs/assets/architecture-exploded.webp)
 
 Most macOS tools try to fight applications *at the application layer*—injecting dylibs, swizzling selectors, or spoofing `CGEvent` integer fields in user space. Every one of those hacks is brittle, invasive, and trivially detectable.
 
