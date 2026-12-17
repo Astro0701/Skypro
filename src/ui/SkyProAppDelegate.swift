@@ -23,8 +23,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var updateMenuItem: NSMenuItem?
     private var updateSepItem: NSMenuItem?
     private var statusInfoItem: NSMenuItem?
-    private var mirrorMenuItem: NSMenuItem?
-    private var vhidMenuItem: NSMenuItem?
+    private var toggleAllMenuItem: NSMenuItem?
     private var openMenuItem: NSMenuItem?
     private var logMenuItem: NSMenuItem?
     private var checkUpdateMenuItem: NSMenuItem?
@@ -233,18 +232,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             let thin = lw * 0.82
 
             if let intensity = filledGreenIntensity {
-                // Active state: filled bright emerald-green body pulsing smoothly between vivid & soft green
+                // Active state: crisp solid black line-art outline + vivid green pulsing fill inside
                 let fillGreen = NSColor(
-                    calibratedRed:   0.05 + 0.13 * intensity,
-                    green:           0.62 + 0.34 * intensity,
-                    blue:            0.30 + 0.22 * intensity,
-                    alpha:           0.20 + 0.80 * intensity
-                ).cgColor
-                let strokeGreen = NSColor(
-                    calibratedRed:   0.02 + 0.04 * intensity,
-                    green:           0.46 + 0.28 * intensity,
-                    blue:            0.22 + 0.14 * intensity,
-                    alpha:           0.58 + 0.42 * intensity
+                    calibratedRed:   0.08 + 0.12 * intensity,
+                    green:           0.68 + 0.28 * intensity,
+                    blue:            0.32 + 0.16 * intensity,
+                    alpha:           0.22 + 0.78 * intensity
                 ).cgColor
 
                 // 1) Filled fuselage interior
@@ -274,11 +267,10 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                 ctx.beginPath()
                 ctx.addArc(center: pt(0.49, 0.675), radius: w * 0.074, startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.fillPath()
-
-                ctx.setStrokeColor(strokeGreen)
-            } else {
-                ctx.setStrokeColor(NSColor.black.cgColor)
             }
+
+            // Crisp pure black outline in all states
+            ctx.setStrokeColor(NSColor.black.cgColor)
 
             // Crisp outer line-art strokes (fuselage, wing, propeller, pilot, scarf)
             ctx.setLineWidth(lw)
@@ -400,15 +392,10 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
         menu.addItem(.separator())
 
-        let mItem = NSMenuItem(title: "", action: #selector(onToggleMirrorMenu), keyEquivalent: "")
-        mItem.target = self
-        menu.addItem(mItem)
-        mirrorMenuItem = mItem
-
-        let vItem = NSMenuItem(title: "", action: #selector(onToggleVHIDMenu), keyEquivalent: "")
-        vItem.target = self
-        menu.addItem(vItem)
-        vhidMenuItem = vItem
+        let toggleItem = NSMenuItem(title: "", action: #selector(onToggleAllMenu), keyEquivalent: "")
+        toggleItem.target = self
+        menu.addItem(toggleItem)
+        toggleAllMenuItem = toggleItem
 
         menu.addItem(.separator())
 
@@ -466,7 +453,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private func syncMenuAndWindow(_ vm: SkyProViewModel) {
         let l = L10n.shared
 
-        let protectionActive = vm.allReady && (vm.mirrorEnabled || vm.vhidInputEnabled)
+        let protectionActive = vm.isProtectionActive
         updateMenuBarIconState(active: protectionActive)
 
         statusItem?.button?.toolTip = protectionActive
@@ -482,23 +469,29 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             updateSepItem?.isHidden = true
         }
 
-        statusInfoItem?.title = vm.allReady ? l.s("状态：已就绪", "Status: Ready") : l.s("状态：未就绪", "Status: Setup Required")
-        mirrorMenuItem?.title = l.s("防截屏镜像", "Window Capture Mirror")
-        vhidMenuItem?.title   = l.s("内核虚拟 HID", "Kernel Virtual HID")
-        mirrorMenuItem?.isEnabled = vm.allReady
-        vhidMenuItem?.isEnabled   = vm.allReady
-        mirrorMenuItem?.state     = (vm.allReady && vm.mirrorEnabled) ? .on : .off
-        vhidMenuItem?.state       = (vm.allReady && vm.vhidInputEnabled) ? .on : .off
+        if !vm.allReady {
+            statusInfoItem?.title = l.s("状态：未就绪", "Status: Setup Required")
+        } else if protectionActive {
+            statusInfoItem?.title = l.s("状态：保护中", "Status: Active")
+        } else {
+            statusInfoItem?.title = l.s("状态：已暂停", "Status: Paused")
+        }
 
-        openMenuItem?.title        = l.s("打开 Skypro 面板", "Open Skypro Panel")
-        logMenuItem?.title         = l.s("复制运行日志", "Copy Logs")
+        toggleAllMenuItem?.title = protectionActive
+            ? l.s("关闭全部保护", "Turn Off Protection")
+            : l.s("一键开启保护", "Turn On Protection")
+        toggleAllMenuItem?.isEnabled = vm.allReady
+        toggleAllMenuItem?.state     = protectionActive ? .on : .off
+
+        openMenuItem?.title        = l.s("打开面板", "Open Panel")
+        logMenuItem?.title         = l.s("复制日志", "Copy Logs")
         checkUpdateMenuItem?.title = l.s("检查更新…", "Check for Updates…")
         langMenuItem?.title        = l.s("语言 / Language", "Language / 语言")
         langAutoItem?.title        = l.systemAutoLabel
         langAutoItem?.state        = (l.setting == .auto) ? .on : .off
         langZhItem?.state          = (l.setting == .zh) ? .on : .off
         langEnItem?.state          = (l.setting == .en) ? .on : .off
-        uninstallMenuItem?.title   = l.s("一键卸载内核驱动…", "Uninstall Kernel Driver…")
+        uninstallMenuItem?.title   = l.s("卸载驱动…", "Uninstall Driver…")
         quitMenuItem?.title        = l.s("退出 Skypro", "Quit Skypro")
 
         if let p = mainPanel, p.isVisible {
@@ -662,14 +655,9 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         showAnchoredPanel()
     }
 
-    @objc private func onToggleMirrorMenu() {
+    @objc private func onToggleAllMenu() {
         guard viewModel.allReady else { showAnchoredPanel(); return }
-        viewModel.setMirrorEnabled(!viewModel.mirrorEnabled)
-    }
-
-    @objc private func onToggleVHIDMenu() {
-        guard viewModel.allReady else { showAnchoredPanel(); return }
-        viewModel.setVHIDInputEnabled(!viewModel.vhidInputEnabled)
+        viewModel.toggleAllProtection()
     }
 
     @objc private func onCopyLogMenu() {

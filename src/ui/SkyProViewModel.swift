@@ -347,6 +347,18 @@ final class SkyProViewModel: ObservableObject {
         refreshNow(forceNotify: true)
     }
 
+    var isProtectionActive: Bool {
+        allReady && (mirrorEnabled || vhidInputEnabled)
+    }
+
+    func toggleAllProtection() {
+        guard allReady else { return }
+        let next = !isProtectionActive
+        sdCoreSetMirrorEnabled(next)
+        sdCoreSetVHIDInputEnabled(next)
+        refreshNow(forceNotify: true)
+    }
+
     // MARK: - Permissions (with System Settings Docked Drag Helper)
 
     private func clearStaleTCCEntry(service: String) {
