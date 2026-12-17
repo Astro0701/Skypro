@@ -44,12 +44,9 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     private var lastPanelShownTime: TimeInterval = 0
     private var lastPanelHiddenTime: TimeInterval = 0
 
-    // Menu bar icon assets: monochrome hollow outline (idle) + pre-rendered green-filled pulse frames (active)
+    // Menu bar icon assets: hollow outline (inactive) + solid black filled (active), zero timers!
     private var idleMenuBarIcon: NSImage?
-    private var activeGreenPulseFrames: [NSImage] = []
-    private var iconPulseTimer: Timer?
-    private var iconPulseIndex: Int = 0
-    private var isIconPulsing: Bool = false
+    private var activeSolidMenuBarIcon: NSImage?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         sdCoreBootstrap()
@@ -128,7 +125,6 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     }
 
     func applicationWillTerminate(_ notification: Notification) {
-        stopIconPulse()
         removeOutsideClickMonitor()
         if let obs = workspaceObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(obs)
@@ -208,18 +204,22 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
         hideAnchoredPanel()
     }
 
-    // MARK: - Menu Bar Icon (Hollow Monochrome Idle + Solid Green Blinking Active)
+    // MARK: - Menu Bar Icon (Larger Crisp Hollow Outline Idle / Solid Black Filled Active)
 
-    private func drawPilotPlaneIcon(filledGreenIntensity: CGFloat?) -> NSImage {
-        let img = NSImage(size: NSSize(width: 21, height: 18), flipped: false) { dstRect in
+    private func drawPilotPlaneIcon(solidFilled: Bool) -> NSImage {
+        let img = NSImage(size: NSSize(width: 26, height: 20), flipped: false) { dstRect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             let rect = dstRect.insetBy(dx: 0.5, dy: 0.5)
             let w = rect.width
             let h = rect.height
             let ox = rect.origin.x
             let oy = rect.origin.y
+
+            // Remap original vector bounds ([0.08..0.91] x [0.14..0.77]) to fill the menu bar canvas boldly
             func pt(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
-                CGPoint(x: ox + (1.0 - nx) * w, y: oy + ny * h)
+                let ux = (nx - 0.07) / 0.86
+                let uy = (ny - 0.13) / 0.66
+                return CGPoint(x: ox + (1.0 - ux) * w, y: oy + uy * h)
             }
 
             ctx.saveGState()
@@ -227,21 +227,14 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.setShouldAntialias(true)
             ctx.setLineCap(.round)
             ctx.setLineJoin(.round)
+            ctx.setFillColor(NSColor.black.cgColor)
+            ctx.setStrokeColor(NSColor.black.cgColor)
 
-            let lw = w * 0.048 * 1.22
-            let thin = lw * 0.82
+            let lw: CGFloat   = 1.45
+            let thin: CGFloat = 1.25
 
-            if let intensity = filledGreenIntensity {
-                // Active state: crisp solid black line-art outline + vivid green pulsing fill inside
-                let fillGreen = NSColor(
-                    calibratedRed:   0.08 + 0.12 * intensity,
-                    green:           0.68 + 0.28 * intensity,
-                    blue:            0.32 + 0.16 * intensity,
-                    alpha:           0.22 + 0.78 * intensity
-                ).cgColor
-
-                // 1) Filled fuselage interior
-                ctx.setFillColor(fillGreen)
+            if solidFilled {
+                // 1) Solid filled fuselage
                 ctx.beginPath()
                 ctx.move(to: pt(0.60, 0.50))
                 ctx.addLine(to: pt(0.74, 0.49))
@@ -254,7 +247,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                 ctx.closePath()
                 ctx.fillPath()
 
-                // 2) Filled lower wing interior
+                // 2) Solid filled lower wing
                 ctx.beginPath()
                 ctx.move(to: pt(0.56, 0.30))
                 ctx.addLine(to: pt(0.41, 0.16))
@@ -263,14 +256,11 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
                 ctx.closePath()
                 ctx.fillPath()
 
-                // 3) Filled pilot head
+                // 3) Solid filled pilot head
                 ctx.beginPath()
-                ctx.addArc(center: pt(0.49, 0.675), radius: w * 0.074, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.addArc(center: pt(0.49, 0.675), radius: 2.35, startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.fillPath()
             }
-
-            // Crisp pure black outline in all states
-            ctx.setStrokeColor(NSColor.black.cgColor)
 
             // Crisp outer line-art strokes (fuselage, wing, propeller, pilot, scarf)
             ctx.setLineWidth(lw)
@@ -302,7 +292,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
             ctx.setLineWidth(lw * 0.92)
             ctx.beginPath()
-            ctx.addArc(center: pt(0.49, 0.675), radius: w * 0.072, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+            ctx.addArc(center: pt(0.49, 0.675), radius: 2.15, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
             ctx.beginPath()
@@ -312,7 +302,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.addLine(to: pt(0.575, 0.525))
             ctx.strokePath()
 
-            ctx.setLineWidth(thin * 0.90)
+            ctx.setLineWidth(thin * 0.95)
             ctx.beginPath()
             ctx.move(to: pt(0.44, 0.595))
             ctx.addCurve(to: pt(0.255, 0.655), control1: pt(0.375, 0.63), control2: pt(0.32, 0.61))
@@ -321,45 +311,20 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.restoreGState()
             return true
         }
-        img.isTemplate = (filledGreenIntensity == nil)
+        img.isTemplate = true
         return img
     }
 
     private func prepareMenuBarIcons() {
-        idleMenuBarIcon = drawPilotPlaneIcon(filledGreenIntensity: nil)
-        // Pre-render 6-frame smooth breathing/blinking green cycle once (zero per-tick CG drawing!)
-        let levels: [CGFloat] = [1.0, 0.72, 0.35, 0.12, 0.35, 0.72]
-        activeGreenPulseFrames = levels.map { drawPilotPlaneIcon(filledGreenIntensity: $0) }
+        idleMenuBarIcon = drawPilotPlaneIcon(solidFilled: false)
+        activeSolidMenuBarIcon = drawPilotPlaneIcon(solidFilled: true)
     }
 
     private func updateMenuBarIconState(active: Bool) {
-        if active {
-            guard !isIconPulsing else { return }
-            isIconPulsing = true
-            iconPulseIndex = 0
-            if let first = activeGreenPulseFrames.first {
-                statusItem?.button?.image = first
-            }
-            iconPulseTimer?.invalidate()
-            let t = Timer.scheduledTimer(withTimeInterval: 0.26, repeats: true) { [weak self] _ in
-                Task { @MainActor in
-                    guard let self = self, self.isIconPulsing, !self.activeGreenPulseFrames.isEmpty else { return }
-                    self.iconPulseIndex = (self.iconPulseIndex + 1) % self.activeGreenPulseFrames.count
-                    self.statusItem?.button?.image = self.activeGreenPulseFrames[self.iconPulseIndex]
-                }
-            }
-            t.tolerance = 0.06
-            iconPulseTimer = t
-        } else {
-            stopIconPulse()
-            statusItem?.button?.image = idleMenuBarIcon
+        let target = active ? activeSolidMenuBarIcon : idleMenuBarIcon
+        if statusItem?.button?.image !== target {
+            statusItem?.button?.image = target
         }
-    }
-
-    private func stopIconPulse() {
-        isIconPulsing = false
-        iconPulseTimer?.invalidate()
-        iconPulseTimer = nil
     }
 
     private func setupStatusItem() {
