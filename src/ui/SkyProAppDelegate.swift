@@ -3,7 +3,7 @@ import CoreGraphics
 import SwiftUI
 
 @MainActor
-final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
+final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private let viewModel = SkyProViewModel()
 
     private var statusItem: NSStatusItem?
@@ -15,8 +15,6 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var hostingView: NSHostingView<SkyProRootView>?
     private var lastWindowReadyState: Bool?
-    private var previewWindow: NSWindow?
-    private var previewImageView: NSImageView?
     private var workspaceObserver: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -32,7 +30,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
-        // Actively check/prompt missing OS permissions on startup
+        // Actively request missing OS permissions on startup
         var snap = SkyProStatusSnapshot()
         sdCorePollSnapshot(&snap)
         if snap.screenRecordingGranted == 0 {
@@ -44,9 +42,6 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
 
         viewModel.onSnapshotUpdated = { [weak self] vm in
             self?.syncMenuAndWindow(vm)
-        }
-        viewModel.onScreenshotReady = { [weak self] img, mirrorOn in
-            self?.showScreenshotPreview(img, mirrorOn: mirrorOn)
         }
 
         setupStatusItem()
@@ -66,6 +61,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
         }
         viewModel.stop()
         sdCoreShutdown()
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if (notification.object as? NSWindow) === mainWindow {
+            viewModel.setWindowVisible(false)
+        }
     }
 
     // MARK: - Menu Bar Icon & Menu
@@ -179,9 +180,9 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
         openItem.target = self
         menu.addItem(openItem)
 
-        let instItem = NSMenuItem(title: "安装 / 授权内核驱动…", action: #selector(onInstallDriverMenu), keyEquivalent: "")
-        instItem.target = self
-        menu.addItem(instItem)
+        let logItem = NSMenuItem(title: "复制运行日志", action: #selector(onCopyLogMenu), keyEquivalent: "")
+        logItem.target = self
+        menu.addItem(logItem)
 
         let uninstItem = NSMenuItem(title: "一键卸载内核驱动…", action: #selector(onUninstallDriverMenu), keyEquivalent: "")
         uninstItem.target = self
@@ -197,7 +198,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func syncMenuAndWindow(_ vm: SkyProViewModel) {
-        statusInfoItem?.title = vm.allReady ? "状态：已就绪" : "状态：未就绪"
+        statusInfoItem?.title     = vm.allReady ? "状态：已就绪" : "状态：未就绪"
         mirrorMenuItem?.isEnabled = vm.allReady
         vhidMenuItem?.isEnabled   = vm.allReady
         mirrorMenuItem?.state     = (vm.allReady && vm.mirrorEnabled) ? .on : .off
@@ -205,9 +206,9 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
 
         if let w = mainWindow, lastWindowReadyState != vm.allReady {
             lastWindowReadyState = vm.allReady
-            let targetH: CGFloat = vm.allReady ? 302 : 344
+            let targetH = vm.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight
             let topY = w.frame.maxY
-            let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: 368, height: targetH)
+            let nextFrame = NSRect(x: w.frame.origin.x, y: topY - targetH, width: SkyProWindowMetrics.width, height: targetH)
             w.setFrame(nextFrame, display: true, animate: true)
         }
     }
@@ -216,11 +217,11 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
 
     private func showMainWindow() {
         if mainWindow == nil {
-            let initH: CGFloat = viewModel.allReady ? 302 : 344
+            let initH = viewModel.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight
             lastWindowReadyState = viewModel.allReady
 
             let w = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 368, height: initH),
+                contentRect: NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: initH),
                 styleMask: [.titled, .closable, .fullSizeContentView],
                 backing: .buffered,
                 defer: false
@@ -230,11 +231,12 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
             w.titleVisibility = .hidden
             w.isMovableByWindowBackground = true
             w.isReleasedWhenClosed = false
+            w.delegate = self
             w.appearance = NSAppearance(named: .aqua)
             w.backgroundColor = NSColor(calibratedRed: 0.965, green: 0.976, blue: 0.992, alpha: 1.0)
 
             let host = NSHostingView(rootView: SkyProRootView(vm: viewModel))
-            host.frame = NSRect(x: 0, y: 0, width: 368, height: initH)
+            host.frame = NSRect(x: 0, y: 0, width: SkyProWindowMetrics.width, height: initH)
             host.autoresizingMask = [.width, .height]
             if #available(macOS 13.3, *) {
                 host.safeAreaRegions = []
@@ -243,36 +245,14 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
             hostingView = host
 
             let vf = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1496, height: 940)
-            w.setFrameOrigin(NSPoint(x: vf.maxX - 368 - 18, y: vf.maxY - initH - 18))
+            w.setFrameOrigin(NSPoint(x: vf.maxX - SkyProWindowMetrics.width - 18, y: vf.maxY - initH - 18))
             mainWindow = w
         }
 
-        viewModel.refreshNow()
+        viewModel.setWindowVisible(true)
+        viewModel.refreshNow(forceNotify: true)
         NSApp.activate(ignoringOtherApps: true)
         mainWindow?.makeKeyAndOrderFront(nil)
-    }
-
-    private func showScreenshotPreview(_ img: NSImage, mirrorOn: Bool) {
-        if previewWindow == nil {
-            let pw = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
-                styleMask: [.titled, .closable, .resizable],
-                backing: .buffered,
-                defer: false
-            )
-            pw.isReleasedWhenClosed = false
-            let iv = NSImageView(frame: pw.contentView?.bounds ?? .zero)
-            iv.autoresizingMask = [.width, .height]
-            iv.imageScaling = .scaleProportionallyUpOrDown
-            pw.contentView?.addSubview(iv)
-            previewWindow = pw
-            previewImageView = iv
-        }
-        previewImageView?.image = img
-        previewWindow?.title = mirrorOn ? "截屏预览（防截屏镜像：开）" : "截屏预览（防截屏镜像：关）"
-        previewWindow?.center()
-        NSApp.activate(ignoringOtherApps: true)
-        previewWindow?.makeKeyAndOrderFront(nil)
     }
 
     // MARK: - Menu Actions
@@ -280,13 +260,14 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
     @objc private func onStatusItemClicked() {
         guard let ev = NSApp.currentEvent else { return }
         if ev.type == .rightMouseUp || ev.type == .rightMouseDown {
-            viewModel.refreshNow()
+            viewModel.refreshNow(forceNotify: true)
             if let menu = statusMenu {
                 menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
             }
         } else {
             if let w = mainWindow, w.isVisible, NSApp.isActive {
                 w.orderOut(nil)
+                viewModel.setWindowVisible(false)
             } else {
                 showMainWindow()
             }
@@ -307,9 +288,8 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate {
         viewModel.setVHIDInputEnabled(!viewModel.vhidInputEnabled)
     }
 
-    @objc private func onInstallDriverMenu() {
-        showMainWindow()
-        viewModel.installOrAuthorizeVHID()
+    @objc private func onCopyLogMenu() {
+        viewModel.copyRecentLogs()
     }
 
     @objc private func onUninstallDriverMenu() {

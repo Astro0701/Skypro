@@ -240,9 +240,9 @@ static int vhidConvergeCursor(double tx, double ty, uint32_t buttons, uint64_t m
 
         uint64_t t0 = sdNowUsec();
         BOOL moved = NO;
-        while (sdNowUsec() - t0 < 10000ULL) {
+        while (sdNowUsec() - t0 < 8000ULL) {
             if (atomic_load(&gAbortConverge)) return 0;
-            usleep(500);
+            usleep(250);
             CGPoint np = sdReadCursorPos();
             if (fabs(np.x - cur.x) > 0.25 || fabs(np.y - cur.y) > 0.25) {
                 moved = YES;
@@ -253,7 +253,6 @@ static int vhidConvergeCursor(double tx, double ty, uint32_t buttons, uint64_t m
             if (++stallCount >= 2) break;
         } else {
             stallCount = 0;
-            usleep(500);
         }
     }
     return 0;
@@ -282,11 +281,11 @@ static void sdWarpCursorInstant(double tx, double ty, BOOL resetClickChain) {
         if (vhidPostPointing(0, nudgeX, 0, 0, 0) == 0) {
             uint64_t t0 = sdNowUsec();
             while (sdNowUsec() - t0 < 8000ULL) {
-                usleep(400);
+                usleep(250);
                 CGPoint np = sdReadCursorPos();
                 if (fabs(np.x - before.x) > 0.25 || fabs(np.y - before.y) > 0.25) break;
             }
-            if (needMoveTunnel) usleep(1500);
+            if (needMoveTunnel) usleep(1200);
         }
         if (needMoveTunnel) {
             (void)sdEventTapSetMoveTunnelEnabled(NO);

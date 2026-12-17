@@ -72,6 +72,8 @@ void sdCorePollSnapshot(SkyProStatusSnapshot *outSnap) {
     sdSyncPrerequisitesState(allReady);
     if (!allReady && prevReady) {
         sdMirrorClearAllOnMain();
+    } else if (allReady && !prevReady) {
+        sdMirrorWakeCaptureThread();
     }
 
     outSnap->screenRecordingGranted = sr;
@@ -96,7 +98,10 @@ void sdCorePollSnapshot(SkyProStatusSnapshot *outSnap) {
 }
 
 void sdCoreSetFrontmostPid(pid_t pid) {
-    atomic_store(&gFrontmostPid, pid);
+    atomic_store_explicit(&gFrontmostPid, pid, memory_order_relaxed);
+    if (atomic_load_explicit(&gMirrorWindows, memory_order_relaxed) > 0) {
+        sdMirrorWakeCaptureThread();
+    }
 }
 
 void sdCoreSetMirrorEnabled(bool enabled) {
@@ -107,6 +112,8 @@ void sdCoreSetMirrorEnabled(bool enabled) {
     sdLog("ui: mirror=%d", on);
     if (!on) {
         sdMirrorClearAllOnMain();
+    } else {
+        sdMirrorWakeCaptureThread();
     }
 }
 
@@ -134,18 +141,6 @@ void sdCoreRequestScreenRecordingPermission(void) {
 void sdCoreRequestAccessibilityPermission(void) {
     NSDictionary *opts = @{(__bridge NSString *)kAXTrustedCheckOptionPrompt: @YES};
     (void)AXIsProcessTrustedWithOptions((__bridge CFDictionaryRef)opts);
-}
-
-int sdCoreTakeScreenshotToPath(const char *path) {
-    if (!path || !path[0]) return -1;
-    @autoreleasepool {
-        NSString *nsPath = [NSString stringWithUTF8String:path];
-        return sdTakeScreenshotToPath(nsPath);
-    }
-}
-
-const char *sdCoreControlSocketPath(void) {
-    return sdControlSocketPath();
 }
 
 const char *sdCoreLogFilePath(void) {

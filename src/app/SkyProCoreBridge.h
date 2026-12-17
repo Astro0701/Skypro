@@ -43,8 +43,6 @@ void sdCoreForceLockAndClearMirrors(void);
 void sdCoreProbeVHIDNow(void);
 void sdCoreRequestScreenRecordingPermission(void);
 void sdCoreRequestAccessibilityPermission(void);
-int  sdCoreTakeScreenshotToPath(const char *path);
-const char *sdCoreControlSocketPath(void);
 const char *sdCoreLogFilePath(void);
 void sdCoreLogMessage(const char *msg);
 int  sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath);

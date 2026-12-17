@@ -34,7 +34,7 @@ for src in "${CORE_SRCS[@]}"; do
 done
 
 echo "[2/5] Compiling SwiftUI frontend & linking SkyPro.app..."
-swiftc -O -swift-version 5 \
+swiftc -O -whole-module-optimization -swift-version 5 \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MOD_DIR" \
   -import-objc-header src/app/SkyProCoreBridge.h \
@@ -74,7 +74,6 @@ fi
 cp scripts/install_vhid.sh "$APP/Contents/Resources/install_vhid.sh"
 cp scripts/uninstall_vhid.sh "$APP/Contents/Resources/uninstall_vhid.sh"
 chmod +x "$APP/Contents/Resources/install_vhid.sh" "$APP/Contents/Resources/uninstall_vhid.sh"
-cp docs/KERNEL_VHID.md "$APP/Contents/Resources/KERNEL_VHID.md"
 
 PKG_NAME="Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg"
 PKG_SRC=""

@@ -340,7 +340,7 @@ static void *karabinerClientThread(void *arg) {
             pfd.events = POLLIN;
             pfd.revents = 0;
 
-            int pr = poll(&pfd, 1, 500);
+            int pr = poll(&pfd, 1, 5000);
             if (pr < 0) {
                 if (errno == EINTR) continue;
                 break;
@@ -688,6 +688,8 @@ int main(int argc, char **argv) {
         return 1;
     }
 
+    (void)pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0);
+
     enum { MAX_CLIENTS = 16 };
     int clients[MAX_CLIENTS];
     for (int i = 0; i < MAX_CLIENTS; i++) clients[i] = -1;
@@ -712,7 +714,7 @@ int main(int argc, char **argv) {
             }
         }
 
-        int pr = poll(pfds, (nfds_t)nfds, 500);
+        int pr = poll(pfds, (nfds_t)nfds, 3000);
         if (pr < 0) {
             if (errno == EINTR) continue;
             break;
@@ -723,8 +725,11 @@ int main(int argc, char **argv) {
             int cfd = accept(listenFd, NULL, NULL);
             if (cfd >= 0) {
                 struct timeval tv = { 2, 0 };
+                int bufSz = 65536;
                 setsockopt(cfd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
                 setsockopt(cfd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv));
+                setsockopt(cfd, SOL_SOCKET, SO_RCVBUF, &bufSz, sizeof(bufSz));
+                setsockopt(cfd, SOL_SOCKET, SO_SNDBUF, &bufSz, sizeof(bufSz));
                 int placed = 0;
                 for (int i = 0; i < MAX_CLIENTS; i++) {
                     if (clients[i] < 0) {

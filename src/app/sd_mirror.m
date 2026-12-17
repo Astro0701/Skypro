@@ -68,7 +68,17 @@ typedef struct {
     uint64_t   lastMoveUsec;
 } SDMotionTrack;
 
+typedef struct {
+    CGWindowID wid;
+    CGRect     frame;
+    int        layer;
+    uint8_t    moving;
+    uint8_t    needsReorder;
+    CGImageRef img;
+} SDMirrorSnapItem;
+
 static NSMutableDictionary *gMirrorsByWid = nil; // Main thread only
+static CGFloat         gCachedMainScreenH = 0.0; // Main thread only
 
 static pthread_mutex_t gMirrorWidMapLock = PTHREAD_MUTEX_INITIALIZER;
 static SDWidPair       gMirrorWidPairs[SD_MAX_MIRROR_WINDOWS];
@@ -79,14 +89,54 @@ static CGRect          gTrackedProtectedRects[SD_MAX_TRACKED_WINDOWS];
 static int             gTrackedProtectedCount = 0;
 
 static _Atomic int     gApplyInFlight = 0;
+static SDMirrorSnapItem gPendingItems[SD_MAX_TRACKED_WINDOWS];
+static int             gPendingItemCount = 0;
+
+static pthread_mutex_t gCaptureWakeLock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t  gCaptureWakeCond = PTHREAD_COND_INITIALIZER;
+static int             gCaptureWakeFlag = 0;
 
 static SDMotionTrack   gMotionTracks[SD_MAX_MIRROR_WINDOWS];
 static int             gMotionTrackCount = 0;
 
+static void refreshCachedScreenHeightOnMain(void) {
+    NSArray *screens = [NSScreen screens];
+    gCachedMainScreenH = (screens.count > 0) ? ((NSScreen *)screens.firstObject).frame.size.height : 967.0;
+}
+
 void sdMirrorInitMain(void) {
     if (!gMirrorsByWid) {
         gMirrorsByWid = [[NSMutableDictionary alloc] init];
+        refreshCachedScreenHeightOnMain();
+        [[NSNotificationCenter defaultCenter]
+            addObserverForName:NSApplicationDidChangeScreenParametersNotification
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(__unused NSNotification *note) {
+                        refreshCachedScreenHeightOnMain();
+                    }];
     }
+}
+
+void sdMirrorWakeCaptureThread(void) {
+    // Non-blocking try-lock so real-time P-Core EventTap threads never stall
+    if (pthread_mutex_trylock(&gCaptureWakeLock) == 0) {
+        gCaptureWakeFlag = 1;
+        pthread_cond_signal(&gCaptureWakeCond);
+        pthread_mutex_unlock(&gCaptureWakeLock);
+    }
+}
+
+static void sdMirrorSleepUsec(useconds_t usec) {
+    struct timespec rel;
+    rel.tv_sec  = (time_t)(usec / 1000000u);
+    rel.tv_nsec = (long)(usec % 1000000u) * 1000L;
+    pthread_mutex_lock(&gCaptureWakeLock);
+    if (!gCaptureWakeFlag) {
+        (void)pthread_cond_timedwait_relative_np(&gCaptureWakeCond, &gCaptureWakeLock, &rel);
+    }
+    gCaptureWakeFlag = 0;
+    pthread_mutex_unlock(&gCaptureWakeLock);
 }
 
 static void syncMirrorWidPairsOnMain(void) {
@@ -154,7 +204,6 @@ static SDMirrorEntry *createMirrorEntry(CGWindowID targetWid, NSRect cocoaRect, 
     NSView *v = w.contentView;
     v.wantsLayer = YES;
     v.layer.opaque = YES;
-    v.layer.drawsAsynchronously = YES;
     v.layer.backgroundColor = [[NSColor clearColor] CGColor];
     v.layer.contentsGravity = kCAGravityResize;
     v.layer.masksToBounds = YES;
@@ -195,38 +244,52 @@ void sdMirrorClearAllOnMain(void) {
     atomic_store(&gMirrorWindows, 0);
 }
 
-static void applySnapshotOnMain(NSArray *items) {
+static void applyPendingSnapshotOnMain(void) {
     sdMirrorInitMain();
+    int count = gPendingItemCount;
 
     if (!atomic_load(&gMirrorEnabled) || !atomic_load(&gPrerequisitesReady)) {
-        for (NSDictionary *it in items) {
-            CGImageRef img = (CGImageRef)[[it objectForKey:@"img"] pointerValue];
-            if (img) CGImageRelease(img);
+        for (int i = 0; i < count; i++) {
+            if (gPendingItems[i].img) {
+                CGImageRelease(gPendingItems[i].img);
+                gPendingItems[i].img = NULL;
+            }
         }
-        sdMirrorClearAllOnMain();
+        gPendingItemCount = 0;
+        if (gMirrorsByWid.count > 0) {
+            sdMirrorClearAllOnMain();
+        }
         return;
     }
 
-    NSMutableSet *seen = [NSMutableSet set];
-    NSArray *screens = [NSScreen screens];
-    CGFloat mainH = screens.count > 0 ? ((NSScreen *)screens.firstObject).frame.size.height : 967.0;
+    if (count == 0 && gMirrorsByWid.count == 0) {
+        return;
+    }
+
+    CGFloat mainH = (gCachedMainScreenH > 0.0) ? gCachedMainScreenH : 967.0;
+    CGWindowID seenWids[SD_MAX_TRACKED_WINDOWS];
+    int seenCount = 0;
     int activeVisible = 0;
     BOOL mapChanged = NO;
 
     [CATransaction begin];
     [CATransaction setDisableActions:YES];
 
-    for (NSDictionary *it in items) {
-        CGWindowID wid = [[it objectForKey:@"wid"] unsignedIntValue];
-        CGRect cg = [[it objectForKey:@"frame"] rectValue];
-        int targetLayer = [[it objectForKey:@"layer"] intValue];
-        BOOL moving = [[it objectForKey:@"moving"] boolValue];
-        BOOL needsReorder = [[it objectForKey:@"needsReorder"] boolValue];
-        CGImageRef img = (CGImageRef)[[it objectForKey:@"img"] pointerValue];
+    for (int i = 0; i < count; i++) {
+        SDMirrorSnapItem *it = &gPendingItems[i];
+        CGWindowID wid = it->wid;
+        CGRect cg = it->frame;
+        int targetLayer = it->layer;
+        BOOL moving = (it->moving != 0);
+        BOOL needsReorder = (it->needsReorder != 0);
+        CGImageRef img = it->img;
+        it->img = NULL;
+
+        if (seenCount < SD_MAX_TRACKED_WINDOWS) {
+            seenWids[seenCount++] = wid;
+        }
 
         NSNumber *key = @(wid);
-        [seen addObject:key];
-
         NSRect cocoa = NSMakeRect(cg.origin.x, mainH - (cg.origin.y + cg.size.height),
                                   cg.size.width, cg.size.height);
 
@@ -279,14 +342,22 @@ static void applySnapshotOnMain(NSArray *items) {
         }
         activeVisible++;
     }
+    gPendingItemCount = 0;
 
-    for (NSNumber *key in [gMirrorsByWid allKeys]) {
-        if (![seen containsObject:key]) {
-            SDMirrorEntry *e = [gMirrorsByWid objectForKey:key];
-            orderOutMirrorWindow(e.window, YES);
-            [gMirrorsByWid removeObjectForKey:key];
-            mapChanged = YES;
-            sdLog("mirror remove wid=%u", key.unsignedIntValue);
+    if ((int)gMirrorsByWid.count > seenCount || seenCount == 0) {
+        for (NSNumber *key in [gMirrorsByWid allKeys]) {
+            CGWindowID kwid = key.unsignedIntValue;
+            BOOL found = NO;
+            for (int j = 0; j < seenCount; j++) {
+                if (seenWids[j] == kwid) { found = YES; break; }
+            }
+            if (!found) {
+                SDMirrorEntry *e = [gMirrorsByWid objectForKey:key];
+                orderOutMirrorWindow(e.window, YES);
+                [gMirrorsByWid removeObjectForKey:key];
+                mapChanged = YES;
+                sdLog("mirror remove wid=%u", (unsigned)kwid);
+            }
         }
     }
 
@@ -394,33 +465,37 @@ static BOOL rectRoughlyEqual(CGRect a, CGRect b) {
 
 static void *captureThread(void *arg) {
     (void)arg;
-    // Pin to Apple Silicon E-Core (UTILITY) so 200Hz input threads on P-Cores are never preempted.
+    // Pin to Apple Silicon E-Core (UTILITY) so high-rate input threads on P-Cores are never preempted.
     (void)pthread_set_qos_class_self_np(QOS_CLASS_UTILITY, 0);
-    unsigned long long lastLoggedFrames = 0;
-    time_t lastLogTime = 0;
     int slsNullLogged = 0;
+    int lastLoggedWins = -1;
+    BOOL hadTrackedMirrors = NO;
+    const pid_t myPid = getpid();
+    const CGWindowListOption listOpts = kCGWindowListOptionOnScreenOnly | kCGWindowListExcludeDesktopElements;
 
     while (1) {
         @autoreleasepool {
-            BOOL wantMirror = (atomic_load(&gMirrorEnabled) != 0 && atomic_load(&gPrerequisitesReady) != 0);
+            BOOL wantMirror = (atomic_load_explicit(&gMirrorEnabled, memory_order_relaxed) != 0 &&
+                               atomic_load_explicit(&gPrerequisitesReady, memory_order_relaxed) != 0);
             if (!wantMirror) {
-                usleep(300000);
+                if (hadTrackedMirrors) {
+                    hadTrackedMirrors = NO;
+                    dispatch_async(dispatch_get_main_queue(), ^{ sdMirrorClearAllOnMain(); });
+                }
+                sdMirrorSleepUsec(500000);
                 continue;
             }
-            BOOL acquiredApplySlot = NO;
-            if (wantMirror) {
-                int expected = 0;
-                if (!atomic_compare_exchange_strong(&gApplyInFlight, &expected, 1)) {
-                    usleep(8000);
-                    continue;
-                }
-                acquiredApplySlot = YES;
+
+            int expected = 0;
+            if (!atomic_compare_exchange_strong(&gApplyInFlight, &expected, 1)) {
+                usleep(8000);
+                continue;
             }
 
-            CFArrayRef list = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, kCGNullWindowID);
+            CFArrayRef list = CGWindowListCopyWindowInfo(listOpts, kCGNullWindowID);
             if (!list) {
-                if (acquiredApplySlot) atomic_store(&gApplyInFlight, 0);
-                usleep(100000);
+                atomic_store(&gApplyInFlight, 0);
+                sdMirrorSleepUsec(200000);
                 continue;
             }
 
@@ -430,7 +505,6 @@ static void *captureThread(void *arg) {
             CGWindowID selfWids[SD_MAX_MIRROR_WINDOWS];
             int selfZ[SD_MAX_MIRROR_WINDOWS];
             int nSelf = 0;
-            pid_t myPid = getpid();
 
             CFIndex n = CFArrayGetCount(list);
             for (CFIndex i = 0; i < n; i++) {
@@ -439,26 +513,37 @@ static void *captureThread(void *arg) {
                 if (!pidRef) continue;
                 int ownerPid = 0;
                 CFNumberGetValue(pidRef, kCFNumberIntType, &ownerPid);
-                CFNumberRef numRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowNumber);
-                if (!numRef) continue;
-                int widInt = 0;
-                CFNumberGetValue(numRef, kCFNumberIntType, &widInt);
-                if (widInt == 0) continue;
 
                 if (ownerPid == myPid) {
-                    if (nSelf < SD_MAX_MIRROR_WINDOWS) {
-                        selfWids[nSelf] = (CGWindowID)widInt;
-                        selfZ[nSelf] = (int)i;
-                        nSelf++;
+                    CFNumberRef numRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowNumber);
+                    int widInt = 0;
+                    if (numRef && CFNumberGetValue(numRef, kCFNumberIntType, &widInt) && widInt != 0) {
+                        if (nSelf < SD_MAX_MIRROR_WINDOWS) {
+                            selfWids[nSelf] = (CGWindowID)widInt;
+                            selfZ[nSelf] = (int)i;
+                            nSelf++;
+                        }
                     }
                     continue;
                 }
                 if (nw >= SD_MAX_TRACKED_WINDOWS) continue;
 
+                // Fast-reject ~99% of normal windows BEFORE bounds/alpha/owner/SLS checks!
+                int sharingState = 1;
+                CFNumberRef shRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowSharingState);
+                if (shRef) CFNumberGetValue(shRef, kCFNumberIntType, &sharingState);
+                if (sharingState != 0) continue;
+
                 int layer = 0;
                 CFNumberRef layerRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowLayer);
                 if (layerRef) CFNumberGetValue(layerRef, kCFNumberIntType, &layer);
                 if (layer < 0 || layer >= 20) continue;
+
+                CFNumberRef numRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowNumber);
+                if (!numRef) continue;
+                int widInt = 0;
+                CFNumberGetValue(numRef, kCFNumberIntType, &widInt);
+                if (widInt == 0) continue;
 
                 CFDictionaryRef boundsDict = (CFDictionaryRef)CFDictionaryGetValue(d, kCGWindowBounds);
                 CGRect r = CGRectZero;
@@ -473,11 +558,8 @@ static void *captureThread(void *arg) {
                 NSString *ownerName = (__bridge NSString *)CFDictionaryGetValue(d, kCGWindowOwnerName);
                 if (sdMirrorIsExcludedOwner(ownerName)) continue;
 
-                int sharingState = 0;
-                CFNumberRef shRef = (CFNumberRef)CFDictionaryGetValue(d, kCGWindowSharingState);
-                if (shRef) CFNumberGetValue(shRef, kCFNumberIntType, &sharingState);
-
-                if (!sdMirrorIsWindowCaptureProtected((CGWindowID)widInt, sharingState)) {
+                int32_t slsState = -1;
+                if (sdSLSGetWindowSharingState((uint32_t)widInt, &slsState) == 0 && slsState > 0) {
                     continue;
                 }
 
@@ -499,20 +581,35 @@ static void *captureThread(void *arg) {
             }
             pthread_mutex_unlock(&gTrackRectLock);
 
-            if (!atomic_load(&gMirrorEnabled) || !atomic_load(&gPrerequisitesReady) || !acquiredApplySlot) {
-                if (acquiredApplySlot) atomic_store(&gApplyInFlight, 0);
-                usleep(150000);
+            if (nw != lastLoggedWins) {
+                lastLoggedWins = nw;
+                sdLog("global mirror protected windows changed: wins=%d frames=%llu fails=%llu",
+                      nw, atomic_load(&gCapturedFrames), atomic_load(&gCaptureFails));
+            }
+
+            if (nw == 0 && !hadTrackedMirrors) {
+                // Zero protected windows and zero existing mirrors: ZERO main-thread wakeups!
+                atomic_store(&gApplyInFlight, 0);
+                sdMirrorSleepUsec(600000);
+                continue;
+            }
+
+            if (!atomic_load_explicit(&gMirrorEnabled, memory_order_relaxed) ||
+                !atomic_load_explicit(&gPrerequisitesReady, memory_order_relaxed)) {
+                atomic_store(&gApplyInFlight, 0);
+                sdMirrorSleepUsec(250000);
                 continue;
             }
 
             pruneMotionTracks(wins, nw);
 
             BOOL anyMoving = NO;
-            uint64_t lastDrag = atomic_load(&gLastChromeDragUsec);
-            BOOL dragSuppressed = (atomic_load(&gActiveChromeDrag) != 0) ||
+            BOOL anyNewOrReorder = NO;
+            uint64_t lastDrag = atomic_load_explicit(&gLastChromeDragUsec, memory_order_relaxed);
+            BOOL dragSuppressed = (atomic_load_explicit(&gActiveChromeDrag, memory_order_relaxed) != 0) ||
                                   (lastDrag != 0 && now >= lastDrag && (now - lastDrag) < 80000ULL);
 
-            NSMutableArray *items = [NSMutableArray arrayWithCapacity:(NSUInteger)nw];
+            int outCount = 0;
             for (int i = 0; i < nw; i++) {
                 BOOL isNew = NO;
                 SDMotionTrack *mt = findOrAddMotionTrack(wins[i].wid, wins[i].frame, &isNew);
@@ -537,59 +634,68 @@ static void *captureThread(void *arg) {
                     }
                 }
                 BOOL needsReorder = (mwid == 0) || (mZ != wins[i].zIndex + 1);
+                if (isNew || needsReorder) anyNewOrReorder = YES;
 
                 CGImageRef img = NULL;
                 if (!moving) {
-                    atomic_fetch_add(&gCaptureCalls, 1);
+                    atomic_fetch_add_explicit(&gCaptureCalls, 1, memory_order_relaxed);
                     img = sdSLSCaptureWindow(wins[i].wid, wins[i].frame);
                     if (!img) {
-                        unsigned long long fails = atomic_fetch_add(&gCaptureFails, 1) + 1;
+                        unsigned long long fails = atomic_fetch_add_explicit(&gCaptureFails, 1, memory_order_relaxed) + 1;
                         if (!slsNullLogged || (fails % 300) == 0) {
-                            sdLog("SLS capture returned NULL wid=%u owner=%s fails=%llu (screenRec=%d)",
-                                  (unsigned)wins[i].wid, wins[i].ownerName,
-                                  fails, CGPreflightScreenCaptureAccess() ? 1 : 0);
+                            sdLog("SLS capture returned NULL wid=%u owner=%s fails=%llu",
+                                  (unsigned)wins[i].wid, wins[i].ownerName, fails);
                             slsNullLogged = 1;
                         }
                         continue;
                     }
                     slsNullLogged = 0;
-                    atomic_fetch_add(&gCapturedFrames, 1);
+                    atomic_fetch_add_explicit(&gCapturedFrames, 1, memory_order_relaxed);
                 }
 
-                NSDictionary *it = @{
-                    @"wid": @(wins[i].wid),
-                    @"frame": [NSValue valueWithRect:NSRectFromCGRect(wins[i].frame)],
-                    @"layer": @(wins[i].layer),
-                    @"moving": @(moving),
-                    @"needsReorder": @(needsReorder),
-                    @"img": [NSValue valueWithPointer:img],
-                };
-                [items addObject:it];
+                SDMirrorSnapItem *dst = &gPendingItems[outCount++];
+                dst->wid          = wins[i].wid;
+                dst->frame        = wins[i].frame;
+                dst->layer        = wins[i].layer;
+                dst->moving       = moving ? 1 : 0;
+                dst->needsReorder = needsReorder ? 1 : 0;
+                dst->img          = img;
             }
 
+            gPendingItemCount = outCount;
+            hadTrackedMirrors = (nw > 0);
+
             dispatch_async(dispatch_get_main_queue(), ^{
-                applySnapshotOnMain(items);
+                applyPendingSnapshotOnMain();
                 atomic_store(&gApplyInFlight, 0);
             });
 
-            time_t nowSec = time(NULL);
-            if (nowSec != lastLogTime) {
-                lastLogTime = nowSec;
-                unsigned long long curFrames = atomic_load(&gCapturedFrames);
-                if (curFrames != lastLoggedFrames) {
-                    lastLoggedFrames = curFrames;
-                    sdLog("global mirror status: wins=%d mirrors=%d frames=%llu fails=%llu",
-                          nw, atomic_load(&gMirrorWindows), curFrames, atomic_load(&gCaptureFails));
-                }
-            }
-
+            // Activity-driven adaptive cadence (woken instantly via sdMirrorWakeCaptureThread on interaction)
             BOOL protectedIsFront = NO;
-            pid_t fp = atomic_load(&gFrontmostPid);
+            pid_t fp = atomic_load_explicit(&gFrontmostPid, memory_order_relaxed);
             for (int i = 0; i < nw; i++) {
                 if (wins[i].ownerPid == fp) { protectedIsFront = YES; break; }
             }
-            useconds_t sleepUs = anyMoving ? 20000 : (nw > 0 ? (protectedIsFront ? 33000 : 200000) : 330000);
-            usleep(sleepUs);
+            uint64_t lastAct = atomic_load_explicit(&gLastInputActivityUsec, memory_order_relaxed);
+            uint64_t idleUsec = (lastAct != 0 && now >= lastAct) ? (now - lastAct) : 10000000ULL;
+
+            useconds_t sleepUs;
+            if (anyMoving) {
+                sleepUs = 20000;       // 50 Hz during window drag/resize
+            } else if (anyNewOrReorder) {
+                sleepUs = 25000;       // immediate settle on new/reordered window
+            } else if (nw == 0) {
+                sleepUs = 800000;      // 1.25 Hz idle scan when no protected windows exist
+            } else if (!protectedIsFront) {
+                sleepUs = (idleUsec < 2000000ULL) ? 350000 : 800000; // 1.25-3 Hz background protected window
+            } else if (idleUsec < 1200000ULL) {
+                sleepUs = 33000;       // 30 FPS smooth during active interaction
+            } else if (idleUsec < 3500000ULL) {
+                sleepUs = 140000;      // ~7 Hz short idle
+            } else {
+                sleepUs = 330000;      // 3 Hz deep idle (wakes in <0.1ms on any input)
+            }
+            sdMirrorSleepUsec(sleepUs);
         }
     }
     return NULL;

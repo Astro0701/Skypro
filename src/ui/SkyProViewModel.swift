@@ -12,75 +12,113 @@ final class SkyProViewModel: ObservableObject {
     @Published var vhidBridgeOnline = false
     @Published var vhidKarabinerConnected = false
     @Published var vhidVersionMismatch = false
-    @Published var vhidKbdReady = false
-    @Published var vhidPointingReady = false
 
     @Published var mirrorEnabled = true
     @Published var vhidInputEnabled = true
-    @Published var tapReady = false
-    @Published var mirrorWindows: Int32 = 0
     @Published var protectedWindows: Int32 = 0
-    @Published var capturedFrames: UInt64 = 0
-    @Published var vhidRelayCount: UInt64 = 0
 
     @Published var isDriverBusy = false
     @Published var toastMessage: String?
 
     var onSnapshotUpdated: ((SkyProViewModel) -> Void)?
-    var onScreenshotReady: ((NSImage, Bool) -> Void)?
 
     private var pollTimer: Timer?
+    private var currentPollInterval: TimeInterval = 0
+    private var isWindowVisible = true
     private var toastClearTask: Task<Void, Never>?
     private var pollTickCount = 0
     private var screenRecAuthPending = false
     private var tccProbeInFlight = false
     private var autoRestartTriggered = false
-    private let actionQueue = DispatchQueue(label: "com.skypro.ui.actions")
+    private var hasNotifiedObserverOnce = false
+    private let actionQueue = DispatchQueue(label: "com.skypro.ui.actions", qos: .userInitiated)
 
     func start() {
-        refreshNow()
-        pollTimer?.invalidate()
-        pollTimer = Timer.scheduledTimer(withTimeInterval: 0.6, repeats: true) { [weak self] _ in
-            Task { @MainActor in
-                self?.refreshNow()
-            }
-        }
+        refreshNow(forceNotify: true)
+        reschedulePollTimerIfNeeded()
     }
 
     func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
+        currentPollInterval = 0
         toastClearTask?.cancel()
         PermissionDockController.shared.dismiss()
     }
 
-    func refreshNow() {
+    func setWindowVisible(_ visible: Bool) {
+        guard isWindowVisible != visible else { return }
+        isWindowVisible = visible
+        if visible {
+            refreshNow(forceNotify: true)
+        }
+        reschedulePollTimerIfNeeded()
+    }
+
+    private func desiredPollInterval() -> TimeInterval {
+        if !isWindowVisible {
+            return 5.0 // Ultra-low-power background watchdog (0 SwiftUI updates when steady)
+        }
+        return allReady ? 1.5 : 0.6
+    }
+
+    private func reschedulePollTimerIfNeeded() {
+        let target = desiredPollInterval()
+        if pollTimer != nil && abs(currentPollInterval - target) < 0.05 {
+            return
+        }
+        pollTimer?.invalidate()
+        currentPollInterval = target
+        let t = Timer.scheduledTimer(withTimeInterval: target, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                self?.refreshNow()
+            }
+        }
+        // Allow macOS timer coalescing to save battery/CPU wakeups
+        t.tolerance = target * 0.25
+        pollTimer = t
+    }
+
+    func refreshNow(forceNotify: Bool = false) {
         var snap = SkyProStatusSnapshot()
         sdCorePollSnapshot(&snap)
 
-        screenRecordingReady   = (snap.screenRecordingGranted != 0)
-        accessibilityReady     = (snap.accessibilityGranted != 0)
-        vhidBridgeOnline       = (snap.vhidBridgeOnline != 0)
-        vhidKarabinerConnected = (snap.vhidKarabinerConnected != 0)
-        vhidVersionMismatch    = (snap.vhidVersionMismatch != 0)
-        vhidKbdReady           = (snap.vhidKbdReady != 0)
-        vhidPointingReady      = (snap.vhidPointingReady != 0)
-        vhidReady              = (snap.vhidReady != 0)
-        allReady               = (snap.allPrerequisitesReady != 0)
+        let nextSR     = (snap.screenRecordingGranted != 0)
+        let nextAX     = (snap.accessibilityGranted != 0)
+        let nextOnline = (snap.vhidBridgeOnline != 0)
+        let nextConn   = (snap.vhidKarabinerConnected != 0)
+        let nextMis    = (snap.vhidVersionMismatch != 0)
+        let nextVHID   = (snap.vhidReady != 0)
+        let nextAll    = (snap.allPrerequisitesReady != 0)
+        let nextMirror = (snap.mirrorEnabled != 0)
+        let nextInput  = (snap.vhidInputEnabled != 0)
+        let nextProt   = snap.protectedWindows
 
-        mirrorEnabled          = (snap.mirrorEnabled != 0)
-        vhidInputEnabled       = (snap.vhidInputEnabled != 0)
-        tapReady               = (snap.tapReady != 0)
-        mirrorWindows          = snap.mirrorWindows
-        protectedWindows       = snap.protectedWindows
-        capturedFrames         = snap.capturedFrames
-        vhidRelayCount         = snap.vhidRelayCount
+        var chromeChanged = false
 
-        onSnapshotUpdated?(self)
+        // Diff-before-publish: NEVER trigger SwiftUI objectWillChange unless value actually changed!
+        if screenRecordingReady   != nextSR     { screenRecordingReady   = nextSR }
+        if accessibilityReady     != nextAX     { accessibilityReady     = nextAX }
+        if vhidBridgeOnline       != nextOnline { vhidBridgeOnline       = nextOnline }
+        if vhidKarabinerConnected != nextConn   { vhidKarabinerConnected = nextConn }
+        if vhidVersionMismatch    != nextMis    { vhidVersionMismatch    = nextMis }
+        if vhidReady              != nextVHID   { vhidReady              = nextVHID }
+        if allReady               != nextAll    { allReady               = nextAll;    chromeChanged = true }
+        if mirrorEnabled          != nextMirror { mirrorEnabled          = nextMirror; chromeChanged = true }
+        if vhidInputEnabled       != nextInput  { vhidInputEnabled       = nextInput;  chromeChanged = true }
+        if protectedWindows       != nextProt   { protectedWindows       = nextProt }
+
+        if chromeChanged {
+            reschedulePollTimerIfNeeded()
+        }
+        if forceNotify || chromeChanged || !hasNotifiedObserverOnce {
+            hasNotifiedObserverOnce = true
+            onSnapshotUpdated?(self)
+        }
 
         // macOS caches CGPreflightScreenCaptureAccess()==false for the lifetime of a running process.
-        // After the user clicks Authorize Screen Recording, check every ~2.4s via `--check-tcc`
-        // and auto-relaunch the moment macOS grants it.
+        // Only while the user is actively authorizing Screen Recording, probe `--check-tcc` every ~2.4s
+        // and auto-relaunch the moment macOS records the grant.
         pollTickCount += 1
         if !screenRecordingReady && screenRecAuthPending && !autoRestartTriggered && !tccProbeInFlight && (pollTickCount % 4 == 0) {
             probeFreshScreenRecordingGrant()
@@ -88,47 +126,52 @@ final class SkyProViewModel: ObservableObject {
     }
 
     func manualRefresh() {
-        refreshNow()
+        refreshNow(forceNotify: true)
         if !screenRecordingReady && !autoRestartTriggered && !tccProbeInFlight {
             probeFreshScreenRecordingGrant()
         }
     }
 
+    private nonisolated static func checkFreshScreenRecordingSync() -> Bool {
+        guard let execPath = Bundle.main.executablePath else { return false }
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: execPath)
+        p.arguments = ["--check-tcc"]
+        let pipe = Pipe()
+        p.standardOutput = pipe
+        p.standardError = FileHandle.nullDevice
+        do {
+            try p.run()
+            p.waitUntilExit()
+            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            if let out = String(data: data, encoding: .utf8), out.contains("sr=1") {
+                return true
+            }
+        } catch {}
+        return false
+    }
+
     private func probeFreshScreenRecordingGrant() {
-        guard let execPath = Bundle.main.executablePath else { return }
         tccProbeInFlight = true
         actionQueue.async { [weak self] in
-            let p = Process()
-            p.executableURL = URL(fileURLWithPath: execPath)
-            p.arguments = ["--check-tcc"]
-            let pipe = Pipe()
-            p.standardOutput = pipe
-            p.standardError = FileHandle.nullDevice
-            var freshSR = false
-            do {
-                try p.run()
-                p.waitUntilExit()
-                let data = pipe.fileHandleForReading.readDataToEndOfFile()
-                if let out = String(data: data, encoding: .utf8), out.contains("sr=1") {
-                    freshSR = true
-                }
-            } catch {}
-
+            let freshSR = Self.checkFreshScreenRecordingSync()
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.tccProbeInFlight = false
                 if freshSR && !self.screenRecordingReady && !self.autoRestartTriggered {
                     self.autoRestartTriggered = true
                     self.showToast("检测到屏幕录制已授权，正在自动重启生效…", duration: 2.0)
-                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    try? await Task.sleep(nanoseconds: 300_000_000)
                     self.restartApp()
                 }
             }
         }
     }
 
-    func showToast(_ message: String, duration: TimeInterval = 4.0) {
-        toastMessage = message
+    func showToast(_ message: String, duration: TimeInterval = 3.5) {
+        if toastMessage != message {
+            toastMessage = message
+        }
         sdCoreLogMessage("ui: \(message)")
         toastClearTask?.cancel()
         toastClearTask = Task { @MainActor [weak self] in
@@ -143,18 +186,18 @@ final class SkyProViewModel: ObservableObject {
     func setMirrorEnabled(_ enabled: Bool) {
         guard allReady else { return }
         sdCoreSetMirrorEnabled(enabled)
-        refreshNow()
+        refreshNow(forceNotify: true)
     }
 
     func setVHIDInputEnabled(_ enabled: Bool) {
         guard allReady else { return }
         sdCoreSetVHIDInputEnabled(enabled)
-        refreshNow()
+        refreshNow(forceNotify: true)
     }
 
     // MARK: - Permissions (with System Settings Docked Drag Helper)
 
-    private func clearStaleTCCEntryIfNeeded(service: String) {
+    private func clearStaleTCCEntry(service: String) {
         guard let bid = Bundle.main.bundleIdentifier, !bid.isEmpty else { return }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
@@ -169,34 +212,39 @@ final class SkyProViewModel: ObservableObject {
     func authorizeScreenRecording() {
         screenRecAuthPending = true
         if !screenRecordingReady {
-            // Clear any stale ad-hoc CDHash entry from older builds so dragging SkyPro.app in registers the current binary cleanly
-            clearStaleTCCEntryIfNeeded(service: "ScreenCapture")
+            // Check fresh TCC first so clicking again after granting restarts immediately instead of wiping!
+            if Self.checkFreshScreenRecordingSync() {
+                autoRestartTriggered = true
+                showToast("屏幕录制已授权，正在重启生效…", duration: 2.0)
+                restartApp()
+                return
+            }
+            clearStaleTCCEntry(service: "ScreenCapture")
         }
         sdCoreRequestScreenRecordingPermission()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
             NSWorkspace.shared.open(url)
         }
         PermissionDockController.shared.show(for: .screenRecording) { [weak self] in
-            self?.refreshNow()
+            self?.refreshNow(forceNotify: true)
             self?.showToast("屏幕录制权限已就绪")
         }
-        showToast("已清理旧签名缓存，请把 SkyPro 拖入上方列表并开启")
+        showToast("请把 SkyPro 拖入上方列表并开启")
     }
 
     func authorizeAccessibility() {
         if !accessibilityReady {
-            // Clear any stale ad-hoc CDHash entry from older builds so dragging SkyPro.app in registers the current binary cleanly
-            clearStaleTCCEntryIfNeeded(service: "Accessibility")
+            clearStaleTCCEntry(service: "Accessibility")
         }
         sdCoreRequestAccessibilityPermission()
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
         PermissionDockController.shared.show(for: .accessibility) { [weak self] in
-            self?.refreshNow()
+            self?.refreshNow(forceNotify: true)
             self?.showToast("辅助功能权限已就绪")
         }
-        showToast("已清理旧签名缓存，请把 SkyPro 拖入上方列表并开启")
+        showToast("请把 SkyPro 拖入上方列表并开启")
     }
 
     func openDriverExtensionSettings() {
@@ -249,7 +297,7 @@ final class SkyProViewModel: ObservableObject {
                 Task { @MainActor [weak self] in
                     guard let self = self else { return }
                     self.isDriverBusy = false
-                    self.refreshNow()
+                    self.refreshNow(forceNotify: true)
                     if self.vhidReady {
                         self.showToast("内核虚拟 HID 驱动已就绪")
                     } else {
@@ -280,7 +328,7 @@ final class SkyProViewModel: ObservableObject {
                     guard let self = self else { return }
                     self.isDriverBusy = false
                     let canceled = errStr.contains("-128") || errStr.contains("User canceled")
-                    self.showToast(canceled ? "已取消驱动安装" : "驱动安装失败，详见运行日志")
+                    self.showToast(canceled ? "已取消驱动安装" : "驱动安装失败，可复制日志排查")
                 }
                 return
             }
@@ -292,7 +340,7 @@ final class SkyProViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.isDriverBusy = false
-                self.refreshNow()
+                self.refreshNow(forceNotify: true)
                 if self.vhidReady {
                     self.showToast("内核虚拟 HID 驱动安装并激活成功")
                 } else {
@@ -312,7 +360,7 @@ final class SkyProViewModel: ObservableObject {
         将完整停用并清理以下全部组件：
         • Karabiner-DriverKit-VirtualHIDDevice 系统扩展
         • 全部随机 UUID 与历史 LaunchDaemon 后台服务
-        • 安装期 UUID 支持目录、桥接程序、随机 Socket 与守护日志
+        • 安装期 UUID 支持目录、桥接程序、Socket 与守护日志
 
         卸载后 SkyPro 将锁定功能，直到重新安装内核驱动。
         """
@@ -328,11 +376,10 @@ final class SkyProViewModel: ObservableObject {
 
         isDriverBusy = true
         sdCoreForceLockAndClearMirrors()
-        refreshNow()
+        refreshNow(forceNotify: true)
         showToast("正在停用并彻底卸载内核驱动…", duration: 15.0)
 
         actionQueue.async { [weak self] in
-            // Cleanly deactivate DriverKit extension in user GUI session before deleting files
             _ = Self.runKarabinerManager("deactivate")
             usleep(600_000)
 
@@ -346,62 +393,62 @@ final class SkyProViewModel: ObservableObject {
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
                 self.isDriverBusy = false
-                self.refreshNow()
+                self.refreshNow(forceNotify: true)
                 if rc == 0 {
-                    self.showToast("内核驱动与所有 UUID 残留已完整卸载")
+                    self.showToast("内核驱动与全部残留已完整卸载")
                 } else {
                     sdCoreLogMessage("one-click vhid uninstall failed rc=\(rc) err=\(errStr)")
                     let canceled = errStr.contains("-128") || errStr.contains("User canceled")
-                    self.showToast(canceled ? "已取消卸载" : "卸载失败，详见运行日志")
+                    self.showToast(canceled ? "已取消卸载" : "卸载失败，可复制日志排查")
                 }
             }
         }
     }
 
-    // MARK: - Utilities
+    // MARK: - Logs & App Lifecycle
 
-    func takeScreenshotPreview() {
-        let curMirror = mirrorEnabled
-        showToast("正在截屏…", duration: 3.0)
+    func copyRecentLogs() {
+        guard let cstr = sdCoreLogFilePath(), cstr[0] != 0 else {
+            showToast("暂无运行日志")
+            return
+        }
+        let logPath = String(cString: cstr)
         actionQueue.async { [weak self] in
-            let tempURL = FileManager.default.temporaryDirectory
-                .appendingPathComponent("shot-\(UUID().uuidString.lowercased()).png")
-            let rc = sdCoreTakeScreenshotToPath(tempURL.path)
-            let img = (rc == 0) ? NSImage(contentsOf: tempURL) : nil
-            try? FileManager.default.removeItem(at: tempURL)
+            let url = URL(fileURLWithPath: logPath)
+            var text = ""
+            if let handle = try? FileHandle(forReadingFrom: url) {
+                defer { try? handle.close() }
+                let size = (try? handle.seekToEnd()) ?? 0
+                let maxBytes: UInt64 = 64 * 1024
+                let offset = size > maxBytes ? (size - maxBytes) : 0
+                try? handle.seek(toOffset: offset)
+                if let data = try? handle.readToEnd(),
+                   let str = String(data: data, encoding: .utf8) {
+                    if offset > 0, let nl = str.firstIndex(of: "\n") {
+                        text = String(str[str.index(after: nl)...])
+                    } else {
+                        text = str
+                    }
+                }
+            }
 
             Task { @MainActor [weak self] in
                 guard let self = self else { return }
-                if let img = img, img.size.width > 1 {
-                    self.onScreenshotReady?(img, curMirror)
-                    self.showToast("截屏预览已打开")
+                if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    self.showToast("当前日志为空")
                 } else {
-                    self.showToast("截屏失败，请检查屏幕录制权限")
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(text, forType: .string)
+                    self.showToast("已复制运行日志到剪贴板")
                 }
             }
         }
-    }
-
-    func copyControlSocketPath() {
-        guard let cstr = sdCoreControlSocketPath(), cstr[0] != 0 else { return }
-        let path = String(cString: cstr)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(path, forType: .string)
-        showToast("已复制本次随机 Socket 路径")
     }
 
     func openPrivateLog() {
         guard let cstr = sdCoreLogFilePath(), cstr[0] != 0 else { return }
         let url = URL(fileURLWithPath: String(cString: cstr))
         NSWorkspace.shared.open(url)
-    }
-
-    func openGuide() {
-        if let guide = Self.findBundledResource("KERNEL_VHID.md") {
-            NSWorkspace.shared.open(URL(fileURLWithPath: guide))
-        } else {
-            showToast("未找到说明文档")
-        }
     }
 
     func restartApp() {
@@ -429,10 +476,8 @@ final class SkyProViewModel: ObservableObject {
         let candidates = [
             (parent as NSString).appendingPathComponent(filename),
             (parent as NSString).appendingPathComponent("scripts/\(filename)"),
-            (parent as NSString).appendingPathComponent("docs/\(filename)"),
             (cwd as NSString).appendingPathComponent(filename),
-            (cwd as NSString).appendingPathComponent("scripts/\(filename)"),
-            (cwd as NSString).appendingPathComponent("docs/\(filename)")
+            (cwd as NSString).appendingPathComponent("scripts/\(filename)")
         ]
         for c in candidates {
             let std = (c as NSString).standardizingPath

@@ -96,6 +96,7 @@ cleanup_previous
 SUPPORT_UUID="$(new_uuid)"
 BIN_UUID="$(new_uuid)"
 EP_UUID="$(new_uuid)"
+SOCK_UUID="$(new_uuid)"
 LOG_DIR_UUID="$(new_uuid)"
 BRIDGE_LOG_UUID="$(new_uuid)"
 BRIDGE_OUT_UUID="$(new_uuid)"
@@ -108,6 +109,7 @@ KARABINER_LABEL="com.local.$(new_uuid)"
 SUPPORT_DIR="/Library/Application Support/${SUPPORT_UUID}"
 BRIDGE_DST="${SUPPORT_DIR}/${BIN_UUID}"
 EP_FILE="${SUPPORT_DIR}/.${EP_UUID}"
+BRIDGE_SOCK="/tmp/.${SOCK_UUID}.sock"
 LOG_DIR="/Library/Logs/${LOG_DIR_UUID}"
 BRIDGE_LOG="${LOG_DIR}/${BRIDGE_LOG_UUID}.log"
 BRIDGE_OUT="${LOG_DIR}/${BRIDGE_OUT_UUID}.log"
@@ -222,6 +224,8 @@ cat > "$BPLIST" <<EOF
     <key>ProgramArguments</key>
     <array>
         <string>${BRIDGE_DST}</string>
+        <string>--bridge-sock</string>
+        <string>${BRIDGE_SOCK}</string>
         <string>--endpoint-file</string>
         <string>${EP_FILE}</string>
         <string>--log</string>

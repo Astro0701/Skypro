@@ -30,8 +30,8 @@
 - **Pure Kernel HID Only** — User-space `CGEvent` spoofing (Mode 1) and CH9329 are permanently removed.
 - **Strict 3-Gate Lock** — Actively requests **Screen Recording**, **Accessibility**, and **Kernel Virtual HID** on launch; stays locked until all three pass.
 - **Full UUID Path Isolation** — Every path outside `/Applications/SkyPro.app` is UUID-randomized:
-  - Control socket: `$TMPDIR/<uuid>.sock` (`0600`, per-launch, `defaults read com.skypro.app SDControlSocketPath`)
-  - Bridge socket: `/tmp/.<uuidv4>.sock` (`0600`, per-start)
+  - Control socket: `$TMPDIR/<uuid>.sock` (`0600`, UUID generated once on first launch)
+  - Bridge socket: `/tmp/.<uuidv4>.sock` (`0600`, UUID generated once at install time)
   - App logs: `~/Library/Logs/<uuid>/<uuid>.log` (`0700` / `0600`)
   - System support, LaunchDaemons & daemon logs: randomized UUIDs at install time
 - **Architecture**: **Swift (SwiftUI) + Objective-C/C Hybrid** — Native macOS SwiftUI frontend with System Settings docked drag-to-grant permission helper, paired with a zero-overhead `-O3` Objective-C/C real-time engine.

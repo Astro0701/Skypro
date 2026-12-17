@@ -33,7 +33,14 @@ static void initControlSocketPath(void) {
         return;
     }
 
-    NSString *uuid = [[[NSUUID UUID] UUIDString] lowercaseString];
+    // Generate a random UUID once on first launch and persist it (zero static paths, stable across restarts)
+    NSUserDefaults *ud = [NSUserDefaults standardUserDefaults];
+    NSString *uuid = [ud stringForKey:@"SDControlSocketUUID"];
+    if (!uuid || uuid.length < 16 || [uuid containsString:@"/"]) {
+        uuid = [[[NSUUID UUID] UUIDString] lowercaseString];
+        [ud setObject:uuid forKey:@"SDControlSocketUUID"];
+        [ud synchronize];
+    }
     NSString *fname = [NSString stringWithFormat:@"%@.sock", uuid];
 
     NSString *tmpDir = NSTemporaryDirectory();
@@ -202,6 +209,8 @@ static NSDictionary *sdHandleControlCommand(NSDictionary *req) {
             sdLog("socket: mirror=%d", on);
             if (!on) {
                 dispatch_async(dispatch_get_main_queue(), ^{ sdMirrorClearAllOnMain(); });
+            } else {
+                sdMirrorWakeCaptureThread();
             }
         }
         return @{@"ok": @YES, @"mirror": @(atomic_load(&gMirrorEnabled)), @"mirrorWindows": @(atomic_load(&gMirrorWindows))};

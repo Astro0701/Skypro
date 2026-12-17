@@ -10,6 +10,7 @@ void sdMirrorInitMain(void);
 void sdMirrorHideAllImmediatelyOnMain(void);
 void sdMirrorClearAllOnMain(void);
 void sdMirrorStartCaptureThread(void);
+void sdMirrorWakeCaptureThread(void);
 
 BOOL sdMirrorIsExcludedOwner(NSString *owner);
 int  sdMirrorIsWindowCaptureProtected(CGWindowID wid, int cgSharingState);

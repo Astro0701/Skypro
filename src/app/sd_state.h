@@ -25,7 +25,7 @@ typedef enum {
 const char *sdInputModeKey(int mode);
 const char *sdInputModeLabel(int mode);
 
-// Time & private user-dir logging (~/Library/Logs/SkyDriver/app.log)
+// Time (monotonic Apple Silicon counter) & UUID-isolated private log (~/Library/Logs/<uuid>/<uuid>.log)
 uint64_t    sdNowUsec(void);
 const char *sdLogFilePath(void);
 void        sdLog(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
@@ -64,10 +64,11 @@ extern _Atomic int     gLearnedMouseOk;
 extern _Atomic int     gLearnedKeyboardOk;
 extern _Atomic int     gLearnedBothOk;
 
-// Chrome-drag suppression signals (shared between EventTap and Capture thread)
+// Chrome-drag suppression & input activity signals (shared between EventTap and Capture thread)
 extern _Atomic int      gMouseDownInProtectedChrome;
 extern _Atomic int      gActiveChromeDrag;
 extern _Atomic uint64_t gLastChromeDragUsec;
+extern _Atomic uint64_t gLastInputActivityUsec;
 
 // Serial background queue for UI-triggered async tasks (install/uninstall/screenshot)
 extern dispatch_queue_t gAsyncActionQueue;

@@ -311,8 +311,9 @@ static void sdLearnHardwareDevID(CGEventType type, int64_t f87) {
     }
 }
 
-static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
+static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon, int *outCleanFastPath) {
     (void)proxy;
+    *outCleanFastPath = 0;
     intptr_t tapId = (intptr_t)refcon; // 1=HID, 2=Session, 3=Annotated
     int mode = atomic_load_explicit(&gInputMode, memory_order_relaxed);
 
@@ -333,13 +334,40 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
 
     int hasAnn = atomic_load_explicit(&gHasAnnotatedTap, memory_order_relaxed);
 
-    // Ultra-fast hot path (<100ns): real physical hardware & VHID kernel events
+    // Ultra-fast hot path (~20ns): real physical hardware & VHID kernel events
     int64_t f41 = CGEventGetIntegerValueField(event, 41);
     if (__builtin_expect(f41 == 0, 1)) {
         int64_t f87 = CGEventGetIntegerValueField(event, 87);
         int64_t f42 = CGEventGetIntegerValueField(event, 42);
         int64_t f45 = CGEventGetIntegerValueField(event, 45);
         if (__builtin_expect(f87 != 0 && f42 == 0 && f45 == 1, 1)) {
+            // Dedicated 200Hz-1000Hz physical MouseMoved shortcut: 1 relaxed atomic load, zero locks/timestamps!
+            if (__builtin_expect(type == kCGEventMouseMoved, 1)) {
+                if (__builtin_expect(!atomic_load_explicit(&gLearnedMouseOk, memory_order_relaxed), 0)) {
+                    sdLearnHardwareDevID(type, f87);
+                }
+                int64_t carry = atomic_load_explicit(&gCarryF42, memory_order_acquire);
+                if (__builtin_expect(carry != 0, 0)) {
+                    if (tapId == 1 || tapId == 2) {
+                        int64_t vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
+                        uint64_t expire   = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
+                        if (vhidMouse != 0 && f87 == vhidMouse && sdNowUsec() < expire) {
+                            sdSetF42(event, carry);
+                        }
+                    }
+                }
+                *outCleanFastPath = 1;
+                return event;
+            }
+
+            // Signal mirror adaptive FPS only when protected windows are actually present
+            if (__builtin_expect(tapId == 3 && atomic_load_explicit(&gMirrorWindows, memory_order_relaxed) > 0, 0)) {
+                uint64_t nowAct = sdNowUsec();
+                uint64_t prevAct = atomic_exchange_explicit(&gLastInputActivityUsec, nowAct, memory_order_relaxed);
+                if (prevAct == 0 || (nowAct > prevAct && (nowAct - prevAct) > 200000ULL)) {
+                    sdMirrorWakeCaptureThread();
+                }
+            }
             if (__builtin_expect(tapId == 3 && atomic_load_explicit(&gMirrorEnabled, memory_order_relaxed) &&
                 (type == kCGEventLeftMouseDown ||
                  (atomic_load_explicit(&gMouseDownInProtectedChrome, memory_order_relaxed) &&
@@ -351,10 +379,10 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
             }
             uint32_t actBtns = atomic_load_explicit(&gActiveVHIDButtons, memory_order_relaxed);
             int      actKbd  = atomic_load_explicit(&gActiveVHIDKbdHeld, memory_order_relaxed);
-            uint64_t expire  = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
             int64_t  carry   = atomic_load_explicit(&gCarryF42, memory_order_acquire);
             if (__builtin_expect(carry != 0 || actBtns != 0 || actKbd != 0, 0)) {
-                uint64_t now = sdNowUsec();
+                uint64_t expire = atomic_load_explicit(&gCarryF42ExpireUsec, memory_order_acquire);
+                uint64_t now = (carry != 0) ? sdNowUsec() : 0;
                 BOOL isKbdEv = isKeyboardEventType(type);
                 int64_t vhidKbd   = atomic_load_explicit(&gVHIDKbdDevID, memory_order_relaxed);
                 int64_t vhidMouse = atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed);
@@ -381,6 +409,7 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
                     }
                 }
             }
+            *outCleanFastPath = 1;
             return event;
         }
 
@@ -389,6 +418,7 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
         if (carry != 0 && f42 == carry && f87 != 0 && f45 == 1) {
             if (tapId != 3) return event;
             sdClearOnlyF42(event);
+            *outCleanFastPath = 1;
             return event;
         }
 
@@ -491,12 +521,13 @@ static CGEventRef tapCallbackInner(CGEventTapProxy proxy, CGEventType type, CGEv
 }
 
 static CGEventRef tapCallback(CGEventTapProxy proxy, CGEventType type, CGEventRef event, void *refcon) {
-    CGEventRef out = tapCallbackInner(proxy, type, event, refcon);
-    if (__builtin_expect(out != NULL && (intptr_t)refcon == 3 &&
+    int cleanFastPath = 0;
+    CGEventRef out = tapCallbackInner(proxy, type, event, refcon, &cleanFastPath);
+    if (__builtin_expect(!cleanFastPath && out != NULL && (intptr_t)refcon == 3 &&
                          atomic_load_explicit(&gPrerequisitesReady, memory_order_relaxed) &&
                          atomic_load_explicit(&gInputMode, memory_order_relaxed) == SDInputModeKarabinerVHID &&
                          type != kCGEventTapDisabledByTimeout &&
-                         type != kCGEventTapDisabledByUserInput, 1)) {
+                         type != kCGEventTapDisabledByUserInput, 0)) {
         int ready = isKeyboardEventType(type)
             ? atomic_load_explicit(&gVHIDKbdReady, memory_order_relaxed)
             : atomic_load_explicit(&gVHIDMouseReady, memory_order_relaxed);

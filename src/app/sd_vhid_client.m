@@ -263,13 +263,23 @@ void sdVHIDRefreshRegistryIDs(void) {
 static void *vhidStatusThread(void *arg) {
     (void)arg;
     (void)pthread_set_qos_class_self_np(QOS_CLASS_BACKGROUND, 0);
+    int wasReady = 0;
     while (1) {
         @autoreleasepool {
             sdVHIDProbeStatus();
-            sdVHIDRefreshRegistryIDs();
+            int nowReady = sdVHIDIsReady();
+            // Only query IOKit IORegistry when device IDs are missing or driver just came online
+            // (eliminates 30-60 kernel Mach IPC calls every 1.5s while healthy!)
+            if (nowReady && (!wasReady ||
+                             atomic_load_explicit(&gVHIDMouseDevID, memory_order_relaxed) == 0 ||
+                             atomic_load_explicit(&gVHIDKbdDevID, memory_order_relaxed) == 0)) {
+                sdVHIDRefreshRegistryIDs();
+            }
+            wasReady = nowReady;
             sdEventTapHealthCheck();
         }
-        usleep(1500000);
+        // Adaptive health cadence: 5.0s when healthy & connected, 1.0s while connecting/waiting
+        usleep(wasReady ? 5000000 : 1000000);
     }
     return NULL;
 }

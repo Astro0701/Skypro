@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/time.h>
+#include <time.h>
 #include <unistd.h>
 
 static pthread_mutex_t gLogLock   = PTHREAD_MUTEX_INITIALIZER;
@@ -45,6 +46,7 @@ _Atomic int     gLearnedBothOk        = 0;
 _Atomic int      gMouseDownInProtectedChrome = 0;
 _Atomic int      gActiveChromeDrag           = 0;
 _Atomic uint64_t gLastChromeDragUsec         = 0;
+_Atomic uint64_t gLastInputActivityUsec      = 0;
 
 dispatch_queue_t gAsyncActionQueue = nil;
 
@@ -65,9 +67,7 @@ const char *sdInputModeLabel(int mode) {
 }
 
 uint64_t sdNowUsec(void) {
-    struct timeval tv;
-    gettimeofday(&tv, NULL);
-    return (uint64_t)tv.tv_sec * 1000000ULL + (uint64_t)tv.tv_usec;
+    return clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000ULL;
 }
 
 const char *sdLogFilePath(void) {

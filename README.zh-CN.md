@@ -30,8 +30,8 @@
 - **仅保留纯内核虚拟 HID**：彻底移除用户态改写（模式一）与 CH9329，杜绝应用层特征残留。
 - **三道强制准入门槛**：启动自动校验**屏幕录制 + 辅助功能 + 内核虚拟 HID**，未全部就绪前锁定保护功能。
 - **全路径 UUID 隔离**：除 `/Applications/SkyPro.app` 外零固定路径：
-  - 控制 Socket：`$TMPDIR/<uuid>.sock`（`0600`，每次启动随机生成，`defaults read com.skypro.app SDControlSocketPath`）
-  - Bridge Socket：`/tmp/.<uuidv4>.sock`（`0600`，每次启动随机生成，退出销毁）
+  - 控制 Socket：`$TMPDIR/<uuid>.sock`（`0600`，首次启动随机生成并固定）
+  - Bridge Socket：`/tmp/.<uuidv4>.sock`（`0600`，安装期随机生成并固定）
   - 应用日志：`~/Library/Logs/<uuid>/<uuid>.log`（`0700` / `0600`）
   - 系统支持目录、LaunchDaemon 与守护进程日志：安装期全 UUID 随机化
 - **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 毛玻璃面板 + 紧贴系统设置边框的「拖拽即授权」悬浮引导小窗，底层保持零开销 `-O3` C/OC 实时引擎。

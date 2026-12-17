@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-// MARK: - Bright Light-Mode Palette (Crisp & Cheerful even over dark terminals)
+// MARK: - Bright Minimal Light-Mode Palette
 
 private enum SkyTheme {
     static let canvasTop     = Color(red: 0.985, green: 0.990, blue: 1.000)
@@ -14,7 +14,12 @@ private enum SkyTheme {
     static let skyBlue       = Color(red: 0.10, green: 0.46, blue: 0.99)
     static let emerald       = Color(red: 0.05, green: 0.68, blue: 0.45)
     static let indigo        = Color(red: 0.36, green: 0.38, blue: 0.96)
-    static let coralRed      = Color(red: 0.90, green: 0.26, blue: 0.28)
+}
+
+enum SkyProWindowMetrics {
+    static let width: CGFloat          = 368
+    static let unlockedHeight: CGFloat = 236
+    static let setupHeight: CGFloat    = 316
 }
 
 // MARK: - Reusable Light-Mode Components
@@ -69,7 +74,7 @@ private struct BrightCard<Content: View>: View {
     }
 }
 
-// MARK: - Root SwiftUI Panel (Compact, Zero Empty Padding!)
+// MARK: - Root SwiftUI Panel (Ultra-Clean, Zero Clutter)
 
 struct SkyProRootView: View {
     @ObservedObject var vm: SkyProViewModel
@@ -79,7 +84,7 @@ struct SkyProRootView: View {
             headerBar
 
             // STRICT GATE LOGIC:
-            // Only reveal the 2 feature switches AFTER all 3 prerequisites are granted & ready!
+            // Only reveal the 2 switches AFTER all 3 prerequisites pass.
             if vm.allReady {
                 unlockedDashboard
                     .transition(.opacity.combined(with: .scale(scale: 0.98)))
@@ -92,8 +97,12 @@ struct SkyProRootView: View {
         }
         .padding(.top, 26)
         .padding(.horizontal, 16)
-        .padding(.bottom, 14)
-        .frame(width: 368, height: vm.allReady ? 302 : 344, alignment: .top)
+        .padding(.bottom, 13)
+        .frame(
+            width: SkyProWindowMetrics.width,
+            height: vm.allReady ? SkyProWindowMetrics.unlockedHeight : SkyProWindowMetrics.setupHeight,
+            alignment: .top
+        )
         .background(
             LinearGradient(
                 colors: [SkyTheme.canvasTop, SkyTheme.canvasBottom],
@@ -113,21 +122,21 @@ struct SkyProRootView: View {
                 Image(nsImage: appIcon)
                     .resizable()
                     .interpolation(.high)
-                    .frame(width: 38, height: 38)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .shadow(color: Color(red: 0.06, green: 0.16, blue: 0.40).opacity(0.18), radius: 5, x: 0, y: 2)
+                    .frame(width: 36, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 9.5, style: .continuous))
+                    .shadow(color: Color(red: 0.06, green: 0.16, blue: 0.40).opacity(0.16), radius: 4, x: 0, y: 2)
             }
 
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("SkyPro")
-                        .font(.system(size: 16.5, weight: .bold))
+                        .font(.system(size: 16, weight: .bold))
                         .foregroundStyle(SkyTheme.inkPrimary)
                     Text("v0.0.1")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(SkyTheme.inkTertiary)
                 }
-                Text(vm.allReady ? "底层镜像 · 内核虚拟 HID" : "完成授权后自动开启功能开关")
+                Text(vm.allReady ? "底层镜像 · 内核虚拟 HID" : "完成授权后自动解锁开关")
                     .font(.system(size: 11.5))
                     .foregroundStyle(SkyTheme.inkSecondary)
             }
@@ -138,109 +147,47 @@ struct SkyProRootView: View {
         }
     }
 
-    // MARK: - State A: Setup Gate (NO feature switches exposed until all 3 pass)
+    // MARK: - State A: Setup Gate (NO switches exposed until all 3 pass)
 
     private var setupGateView: some View {
-        VStack(spacing: 9) {
-            BrightCard {
-                VStack(spacing: 0) {
-                    prerequisiteRow(
-                        symbol: "rectangle.dashed.badge.record",
-                        tint: SkyTheme.skyBlue,
-                        title: "屏幕录制",
-                        subtitle: vm.screenRecordingReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
-                        ready: vm.screenRecordingReady,
-                        buttonTitle: "去授权",
-                        busy: false,
-                        action: { vm.authorizeScreenRecording() }
-                    )
+        BrightCard {
+            VStack(spacing: 0) {
+                prerequisiteRow(
+                    symbol: "rectangle.dashed.badge.record",
+                    tint: SkyTheme.skyBlue,
+                    title: "屏幕录制",
+                    subtitle: vm.screenRecordingReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
+                    ready: vm.screenRecordingReady,
+                    buttonTitle: "去授权",
+                    busy: false,
+                    action: { vm.authorizeScreenRecording() }
+                )
 
-                    Divider().padding(.horizontal, 14).opacity(0.55)
+                Divider().padding(.horizontal, 14).opacity(0.55)
 
-                    prerequisiteRow(
-                        symbol: "hand.raised.fingers.spread.fill",
-                        tint: SkyTheme.indigo,
-                        title: "辅助功能",
-                        subtitle: vm.accessibilityReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
-                        ready: vm.accessibilityReady,
-                        buttonTitle: "去授权",
-                        busy: false,
-                        action: { vm.authorizeAccessibility() }
-                    )
+                prerequisiteRow(
+                    symbol: "hand.raised.fingers.spread.fill",
+                    tint: SkyTheme.indigo,
+                    title: "辅助功能",
+                    subtitle: vm.accessibilityReady ? "已就绪" : "点右侧授权，可把图标直接拖进列表",
+                    ready: vm.accessibilityReady,
+                    buttonTitle: "去授权",
+                    busy: false,
+                    action: { vm.authorizeAccessibility() }
+                )
 
-                    Divider().padding(.horizontal, 14).opacity(0.55)
+                Divider().padding(.horizontal, 14).opacity(0.55)
 
-                    prerequisiteRow(
-                        symbol: "cpu.fill",
-                        tint: SkyTheme.emerald,
-                        title: "内核虚拟 HID 驱动",
-                        subtitle: vm.driverSubStatus,
-                        ready: vm.vhidReady,
-                        buttonTitle: vm.driverActionTitle,
-                        busy: vm.isDriverBusy,
-                        action: { vm.installOrAuthorizeVHID() }
-                    )
-                }
-            }
-
-            HStack(spacing: 8) {
-                Button(action: { vm.requestUninstallVHID() }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11, weight: .medium))
-                        Text("一键卸载内核驱动")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(SkyTheme.inkSecondary)
-                    .padding(.horizontal, 11)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.white)
-                            .overlay(Capsule().strokeBorder(SkyTheme.cardBorder, lineWidth: 1))
-                    )
-                }
-                .buttonStyle(.plain)
-                .disabled(vm.isDriverBusy)
-
-                Spacer()
-
-                Button(action: { vm.restartApp() }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.2.circlepath")
-                            .font(.system(size: 10.5, weight: .medium))
-                        Text("重启生效")
-                            .font(.system(size: 11.5, weight: .semibold))
-                    }
-                    .foregroundStyle(SkyTheme.skyBlue)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(SkyTheme.skyBlue.opacity(0.10))
-                            .overlay(Capsule().strokeBorder(SkyTheme.skyBlue.opacity(0.28), lineWidth: 1))
-                    )
-                }
-                .buttonStyle(.plain)
-                .help("勾选屏幕录制后点此重启即可生效")
-
-                Button(action: { vm.manualRefresh() }) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.clockwise")
-                            .font(.system(size: 10.5, weight: .medium))
-                        Text("刷新")
-                            .font(.system(size: 11.5, weight: .medium))
-                    }
-                    .foregroundStyle(SkyTheme.inkSecondary)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 5.5)
-                    .background(
-                        Capsule(style: .continuous)
-                            .fill(Color.white)
-                            .overlay(Capsule().strokeBorder(SkyTheme.cardBorder, lineWidth: 1))
-                    )
-                }
-                .buttonStyle(.plain)
+                prerequisiteRow(
+                    symbol: "cpu.fill",
+                    tint: SkyTheme.emerald,
+                    title: "内核虚拟 HID 驱动",
+                    subtitle: vm.driverSubStatus,
+                    ready: vm.vhidReady,
+                    buttonTitle: vm.driverActionTitle,
+                    busy: vm.isDriverBusy,
+                    action: { vm.installOrAuthorizeVHID() }
+                )
             }
         }
     }
@@ -299,7 +246,7 @@ struct SkyProRootView: View {
                         .background(
                             Capsule(style: .continuous)
                                 .fill(SkyTheme.skyBlue)
-                                .shadow(color: SkyTheme.skyBlue.opacity(0.28), radius: 4, x: 0, y: 2)
+                                .shadow(color: SkyTheme.skyBlue.opacity(0.26), radius: 4, x: 0, y: 2)
                         )
                 }
                 .buttonStyle(.plain)
@@ -309,7 +256,7 @@ struct SkyProRootView: View {
         .padding(.vertical, 11)
     }
 
-    // MARK: - State B: Unlocked Main Control Dashboard (only visible when all 3 ready)
+    // MARK: - State B: Unlocked Minimal Control Dashboard (2 switches ONLY, zero clutter)
 
     private var unlockedDashboard: some View {
         VStack(spacing: 9) {
@@ -372,7 +319,7 @@ struct SkyProRootView: View {
                                 .background(Capsule().fill(SkyTheme.emerald.opacity(0.13)))
                                 .foregroundStyle(SkyTheme.emerald)
                         }
-                        Text(vhidSubtitle)
+                        Text(vm.vhidInputEnabled ? "运行中 · 原生内核硬件事件" : "已关闭")
                             .font(.system(size: 11))
                             .foregroundStyle(SkyTheme.inkSecondary)
                             .lineLimit(1)
@@ -392,73 +339,18 @@ struct SkyProRootView: View {
                 .padding(.horizontal, 13)
                 .padding(.vertical, 11)
             }
-
-            HStack(spacing: 8) {
-                quickActionButton(icon: "camera.viewfinder", title: "截屏预览", destructive: false) {
-                    vm.takeScreenshotPreview()
-                }
-                quickActionButton(icon: "doc.on.clipboard", title: "Socket", destructive: false) {
-                    vm.copyControlSocketPath()
-                }
-                quickActionButton(icon: "doc.text", title: "日志", destructive: false) {
-                    vm.openPrivateLog()
-                }
-                quickActionButton(icon: "trash", title: "卸载驱动", destructive: true) {
-                    vm.requestUninstallVHID()
-                }
-                .disabled(vm.isDriverBusy)
-            }
         }
-    }
-
-    private func quickActionButton(
-        icon: String,
-        title: String,
-        destructive: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            VStack(spacing: 4) {
-                Image(systemName: icon)
-                    .font(.system(size: 13.5, weight: .medium))
-                Text(title)
-                    .font(.system(size: 10.5, weight: .semibold))
-            }
-            .foregroundStyle(destructive ? SkyTheme.coralRed : SkyTheme.inkPrimary)
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
-            .background(
-                RoundedRectangle(cornerRadius: 11, style: .continuous)
-                    .fill(destructive ? Color(red: 1.0, green: 0.95, blue: 0.95) : Color.white)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(
-                                destructive ? SkyTheme.coralRed.opacity(0.24) : SkyTheme.cardBorder,
-                                lineWidth: 1
-                            )
-                    )
-            )
-        }
-        .buttonStyle(.plain)
     }
 
     private var mirrorSubtitle: String {
         if !vm.mirrorEnabled { return "已关闭" }
         if vm.protectedWindows > 0 {
-            return "运行中 · 正镜像 \(vm.protectedWindows) 窗 · \(vm.capturedFrames) 帧"
+            return "运行中 · 已保护 \(vm.protectedWindows) 个窗口"
         }
-        return "已开启 · 自动扫描防截屏窗口"
+        return "已开启 · 自动发现防截屏窗口"
     }
 
-    private var vhidSubtitle: String {
-        if !vm.vhidInputEnabled { return "已关闭" }
-        if vm.vhidRelayCount > 0 {
-            return "运行中 · 已转发 \(vm.vhidRelayCount) 次硬件事件"
-        }
-        return "原生内核硬件事件 · 零应用层改写"
-    }
-
-    // MARK: - Footer
+    // MARK: - Minimal Footer (Copy Log + Compact Menu)
 
     private var footerBar: some View {
         HStack(spacing: 8) {
@@ -467,17 +359,51 @@ struct SkyProRootView: View {
                 .foregroundStyle(SkyTheme.inkSecondary)
                 .lineLimit(1)
 
-            Spacer()
+            Spacer(minLength: 4)
+
+            if !vm.allReady && !vm.screenRecordingReady {
+                Button(action: { vm.restartApp() }) {
+                    Text("重启生效")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(SkyTheme.skyBlue)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(
+                            Capsule(style: .continuous)
+                                .fill(SkyTheme.skyBlue.opacity(0.10))
+                        )
+                }
+                .buttonStyle(.plain)
+            }
+
+            Button(action: { vm.copyRecentLogs() }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "doc.on.doc")
+                        .font(.system(size: 10.5, weight: .medium))
+                    Text("复制日志")
+                        .font(.system(size: 11, weight: .medium))
+                }
+                .foregroundStyle(SkyTheme.inkSecondary)
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(Color.white)
+                        .overlay(Capsule().strokeBorder(SkyTheme.cardBorder, lineWidth: 1))
+                )
+            }
+            .buttonStyle(.plain)
 
             Menu {
-                Button("截屏效果预览…") { vm.takeScreenshotPreview() }
-                Button("复制随机控制 Socket 路径") { vm.copyControlSocketPath() }
+                if !vm.allReady {
+                    Button("刷新状态") { vm.manualRefresh() }
+                    Divider()
+                }
+                Button("复制运行日志") { vm.copyRecentLogs() }
+                Button("打开日志文件") { vm.openPrivateLog() }
                 Divider()
-                Button("重新安装 / 授权内核驱动…") { vm.installOrAuthorizeVHID() }
                 Button("一键卸载内核驱动…") { vm.requestUninstallVHID() }
-                Divider()
-                Button("打开运行日志") { vm.openPrivateLog() }
-                Button("查看内核 HID 文档") { vm.openGuide() }
+                    .disabled(vm.isDriverBusy)
                 Divider()
                 Button("重启 SkyPro") { vm.restartApp() }
                 Button("退出 SkyPro") { vm.quitApp() }
@@ -497,9 +423,6 @@ struct SkyProRootView: View {
         if let toast = vm.toastMessage, !toast.isEmpty {
             return toast
         }
-        if !vm.allReady {
-            return "3 项全部就绪后自动解锁保护开关"
-        }
-        return "镜像 \(vm.mirrorWindows) 窗 · HID \(vm.vhidRelayCount) 次"
+        return vm.allReady ? "运行正常" : "3 项就绪后自动解锁"
     }
 }

@@ -58,14 +58,14 @@ int sdInitSkyLight(void) {
 }
 
 CGImageRef sdSLSCaptureWindow(CGWindowID wid, CGRect bounds) {
-    if (!sdInitSkyLight()) return NULL;
+    if (!atomic_load_explicit(&gSLSOk, memory_order_acquire)) {
+        if (!sdInitSkyLight()) return NULL;
+    }
     uint64_t w = wid;
     CGImageRef img = NULL;
-    pthread_mutex_lock(&gSLSLock);
     if (gSLSCapture && gSLSCid) {
         gSLSCapture(gSLSCid, &w, true, 0x4, &img, bounds);
     }
-    pthread_mutex_unlock(&gSLSLock);
     return img;
 }
 
