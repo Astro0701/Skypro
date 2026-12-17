@@ -1,0 +1,10 @@
+SkyDriver.app/
+*.png
+!docs/assets/*.png
+*.jpg
+*.jpeg
+*.log
+.DS_Store
+SkyDriverHIDBridge
+test_hid_protocols
+*.pkg

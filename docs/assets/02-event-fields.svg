@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="760" viewBox="0 0 1400 760">
+<rect width="1400" height="760" fill="#f6f8fb"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+<marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+<marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+<marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker></defs>
+<text x="700" y="48" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="30" font-weight="700" fill="#0f172a" text-anchor="middle">事件字段对照：软件合成 vs SkyDriver 改写 vs 真实硬件</text>
+<text x="700" y="78" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">应用层常用 f41（来源进程 PID）与 f87（设备 ID）判断事件是否来自真实硬件</text>
+<rect x="70" y="120" width="380" height="520" rx="10" fill="#fef2f2" fill-opacity="1" stroke="#fca5a5" stroke-width="1.5"/>
+<text x="260" y="158" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="21" font-weight="700" fill="#0f172a" text-anchor="middle">软件合成事件</text>
+<text x="260" y="184" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">（CGEventPost 直接发出）</text>
+<rect x="90" y="216" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="104" y="238" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f41 来源 PID</text>
+<text x="104" y="258" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">12345（非 0）</text>
+<rect x="90" y="284" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="104" y="306" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f42 userData</text>
+<text x="104" y="326" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">调用方标记</text>
+<rect x="90" y="352" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="104" y="374" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f45 stateID</text>
+<text x="104" y="394" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0 / 私有</text>
+<rect x="90" y="420" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="104" y="442" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f87 设备 ID</text>
+<text x="104" y="462" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="90" y="488" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="104" y="510" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">鼠标 f7</text>
+<text x="104" y="530" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="90" y="574" width="340" height="44" rx="8" fill="#0f172a" fill-opacity="1" stroke="#0f172a" stroke-width="1.5"/>
+<text x="260" y="602" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">应用判定：合成 / 疑似自动化</text>
+<rect x="510" y="120" width="380" height="520" rx="10" fill="#ecfdf5" fill-opacity="1" stroke="#6ee7b7" stroke-width="1.5"/>
+<text x="700" y="158" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="21" font-weight="700" fill="#0f172a" text-anchor="middle">模式一：事件层改写后</text>
+<text x="700" y="184" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">（tap 回调原地归一化）</text>
+<rect x="530" y="216" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="544" y="238" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f41 来源 PID</text>
+<text x="544" y="258" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="530" y="284" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="544" y="306" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f42 userData</text>
+<text x="544" y="326" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="530" y="352" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="544" y="374" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f45 stateID</text>
+<text x="544" y="394" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">1（HID）</text>
+<rect x="530" y="420" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="544" y="442" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f87 设备 ID</text>
+<text x="544" y="462" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">本机硬件设备 ID</text>
+<rect x="530" y="488" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="544" y="510" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">鼠标 f7</text>
+<text x="544" y="530" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">3</text>
+<rect x="530" y="574" width="340" height="44" rx="8" fill="#0f172a" fill-opacity="1" stroke="#0f172a" stroke-width="1.5"/>
+<text x="700" y="602" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">应用判定：真实硬件事件</text>
+<rect x="950" y="120" width="380" height="520" rx="10" fill="#eff6ff" fill-opacity="1" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="1140" y="158" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="21" font-weight="700" fill="#0f172a" text-anchor="middle">模式二：内核虚拟 HID</text>
+<text x="1140" y="184" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#475569" text-anchor="middle">（Karabiner DriverKit）</text>
+<rect x="970" y="216" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="984" y="238" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f41 来源 PID</text>
+<text x="984" y="258" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="970" y="284" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="984" y="306" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f42 userData</text>
+<text x="984" y="326" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">0</text>
+<rect x="970" y="352" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="984" y="374" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f45 stateID</text>
+<text x="984" y="394" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">1（HID）</text>
+<rect x="970" y="420" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="984" y="442" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">f87 设备 ID</text>
+<text x="984" y="462" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">虚拟 HID 设备 ID</text>
+<rect x="970" y="488" width="340" height="52" rx="8" fill="#ffffff" fill-opacity="1" stroke="#e2e8f0" stroke-width="1.5"/>
+<text x="984" y="510" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#64748b" text-anchor="start">鼠标 f7</text>
+<text x="984" y="530" font-family="Menlo, monospace" font-size="16" font-weight="600" fill="#0f172a" text-anchor="start">3</text>
+<rect x="970" y="574" width="340" height="44" rx="8" fill="#0f172a" fill-opacity="1" stroke="#0f172a" stroke-width="1.5"/>
+<text x="1140" y="602" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="600" fill="#fff" text-anchor="middle">应用判定：真实硬件事件</text>
+<line x1="450" y1="380" x2="510" y2="380" stroke="#475569" stroke-width="3" marker-end="url(#arr)"/>
+<line x1="890" y1="380" x2="950" y2="380" stroke="#475569" stroke-width="3" marker-end="url(#arr)"/>
+<text x="480" y="366" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="middle">tap</text>
+<text x="920" y="366" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="600" fill="#475569" text-anchor="middle">VHID</text>
+<text x="700" y="700" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="middle">应用层看到的字段完全一致 → 来源判定命中“硬件事件”分支</text>
+<text x="700" y="730" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="400" fill="#64748b" text-anchor="middle">说明：字段编号为 macOS CGEvent 的公开整数字段（kCGEventSourceUnixProcessID=41、kCGEventSourceStateID=45、kCGEventSourceUserData=42、设备 ID=87）</text>
+</svg>

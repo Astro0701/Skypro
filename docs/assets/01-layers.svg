@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1400" height="900" viewBox="0 0 1400 900">
+<rect width="1400" height="900" fill="#f6f8fb"/>
+<defs><marker id="arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#475569"/></marker>
+<marker id="arrR" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#dc2626"/></marker>
+<marker id="arrB" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#2563eb"/></marker>
+<marker id="arrG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#059669"/></marker></defs>
+<text x="700" y="48" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="30" font-weight="700" fill="#0f172a" text-anchor="middle">SkyDriver 在 macOS 图形与输入栈中的位置</text>
+<text x="700" y="78" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="16" font-weight="400" fill="#475569" text-anchor="middle">应用层只看到最终交付的事件字段和窗口像素；SkyDriver 工作在更底层的系统边界上</text>
+<rect x="90" y="110" width="760" height="150" rx="10" fill="#fef2f2" fill-opacity="1" stroke="#fca5a5" stroke-width="1.5"/>
+<text x="110" y="142" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">应用层（AppKit / SwiftUI / Electron / 任意 GUI 应用）</text>
+<text x="110" y="172" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 读取 CGEvent 字段（f41 来源 PID、f87 设备 ID、f42 userData、f45 stateID）判断事件来源</text>
+<text x="110" y="196" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 调用截屏 API（ScreenCaptureKit / CGWindowListCreateImage 等）读取窗口像素</text>
+<rect x="90" y="290" width="760" height="130" rx="10" fill="#fff7ed" fill-opacity="1" stroke="#fdba74" stroke-width="1.5"/>
+<text x="110" y="322" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">CGEvent 分发层（Quartz Event Services）</text>
+<text x="110" y="352" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 事件按 HID → Session → AnnotatedSession 顺序传递</text>
+<text x="110" y="376" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• CGEventTap 可挂载在各层，读写或拦截经过的事件</text>
+<rect x="90" y="450" width="760" height="130" rx="10" fill="#eff6ff" fill-opacity="1" stroke="#93c5fd" stroke-width="1.5"/>
+<text x="110" y="482" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">WindowServer / SkyLight</text>
+<text x="110" y="512" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 窗口合成、层级（window level）与 sharingType 控制</text>
+<text x="110" y="536" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 屏幕捕获从窗口服务器读取可见窗口的像素</text>
+<rect x="90" y="610" width="760" height="120" rx="10" fill="#ecfdf5" fill-opacity="1" stroke="#6ee7b7" stroke-width="1.5"/>
+<text x="110" y="642" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">IOHID 内核层 / DriverKit</text>
+<text x="110" y="672" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 真实硬件事件与虚拟 HID 设备都从这里进入系统</text>
+<text x="110" y="696" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="15" font-weight="400" fill="#334155" text-anchor="start">• 内核把硬件事件标记为真实设备（f41=0、f87=设备 ID）</text>
+<rect x="90" y="760" width="760" height="90" rx="10" fill="#f1f5f9" fill-opacity="1" stroke="#cbd5e1" stroke-width="1.5"/>
+<text x="110" y="792" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">物理键盘 / 鼠标</text>
+<rect x="930" y="110" width="400" height="120" rx="10" fill="#fee2e2" fill-opacity="1" stroke="#ef4444" stroke-width="1.5"/>
+<text x="948" y="142" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">模式一：事件层改写</text>
+<text x="948" y="170" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 在 AnnotatedSession 层挂 CGEventTap</text>
+<text x="948" y="192" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 把合成事件原地归一化为硬件字段</text>
+<text x="948" y="214" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 不装驱动、零注入</text>
+<rect x="930" y="290" width="400" height="120" rx="10" fill="#dcfce7" fill-opacity="1" stroke="#10b981" stroke-width="1.5"/>
+<text x="948" y="322" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">模式二：内核虚拟 HID</text>
+<text x="948" y="350" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 吞掉合成事件，转发给 Karabiner</text>
+<text x="948" y="372" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• DriverKit 虚拟 HID 设备发出标准 HID 报文</text>
+<text x="948" y="394" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 内核重新生成真实硬件事件</text>
+<rect x="930" y="450" width="400" height="130" rx="10" fill="#dbeafe" fill-opacity="1" stroke="#3b82f6" stroke-width="1.5"/>
+<text x="948" y="482" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#0f172a" text-anchor="start">窗口镜像（防截屏保护）</text>
+<text x="948" y="510" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• SkyLight 抓取目标窗口真实像素</text>
+<text x="948" y="532" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 在目标窗口正下方放置同层镜像窗口</text>
+<text x="948" y="554" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#334155" text-anchor="start">• 镜像窗口 sharingType=readWrite</text>
+<rect x="930" y="610" width="400" height="240" rx="10" fill="#0f172a" fill-opacity="1" stroke="#0f172a" stroke-width="1.5"/>
+<text x="948" y="644" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="19" font-weight="700" fill="#fff" text-anchor="start">为什么应用分辨不出来？</text>
+<text x="948" y="676" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#e2e8f0" text-anchor="start">1. 应用拿到的只是最终 CGEvent，字段与硬件事件一致。</text>
+<text x="948" y="704" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#e2e8f0" text-anchor="start">2. 模式二的事件由内核 IOHID 重新生成，连设备来源都是真的。</text>
+<text x="948" y="732" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#e2e8f0" text-anchor="start">3. 窗口像素来自同层镜像窗口，截屏 API 看到的是“正常窗口”。</text>
+<text x="948" y="760" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="14" font-weight="400" fill="#e2e8f0" text-anchor="start">4. 全程不修改目标应用、不注入、不 hook 目标进程。</text>
+<line x1="470" y1="760" x2="470" y2="735" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+<line x1="470" y1="610" x2="470" y2="585" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+<line x1="470" y1="450" x2="470" y2="425" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+<line x1="470" y1="290" x2="470" y2="265" stroke="#475569" stroke-width="2.5" marker-end="url(#arr)"/>
+<text x="485" y="650" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="400" fill="#475569" text-anchor="start">真实硬件事件</text>
+<text x="485" y="490" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="400" fill="#475569" text-anchor="start">事件向上分发</text>
+<text x="485" y="330" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="400" fill="#475569" text-anchor="start">NSEvent / CGEvent</text>
+<path d="M 930 170 L 860 170" fill="none" stroke="#dc2626" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrR)"/>
+<text x="895" y="160" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="600" fill="#dc2626" text-anchor="middle">拦截</text>
+<path d="M 930 350 C 890 350, 890 640, 860 655" fill="none" stroke="#059669" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrG)"/>
+<text x="900" y="590" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="600" fill="#059669" text-anchor="middle">虚拟 HID</text>
+<path d="M 930 510 L 860 510" fill="none" stroke="#2563eb" stroke-width="2.5" stroke-dasharray="7 5" marker-end="url(#arrB)"/>
+<text x="895" y="500" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="600" fill="#2563eb" text-anchor="middle">抓取/镜像</text>
+<text x="700" y="878" font-family="PingFang SC, Hiragino Sans GB, Helvetica Neue, sans-serif" font-size="13" font-weight="400" fill="#64748b" text-anchor="middle">SkyDriver v3.3.4 · 全局输入事件中间件 + 窗口镜像</text>
+</svg>
