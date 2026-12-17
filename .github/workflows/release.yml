@@ -1,0 +1,53 @@
+name: Build and Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to build and attach the artifact to'
+        required: true
+        default: 'v3.3.4'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Show runner info
+        run: uname -a && xcodebuild -version && clang --version | head -1
+
+      - name: Build
+        env:
+          CODESIGN_ID: ""
+        run: ./build.sh
+
+      - name: Package
+        id: package
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          ASSET="SkyDriver-${TAG}-macOS-arm64.zip"
+          ditto -c -k --keepParent SkyDriver.app "$ASSET"
+          codesign -dvvv SkyDriver.app 2>&1 || true
+          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          ls -lh "$ASSET"
+
+      - name: Publish release asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ inputs.tag || github.ref_name }}"
+          ASSET="${{ steps.package.outputs.asset }}"
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            gh release create "$TAG" --title "SkyDriver ${TAG}" --notes "SkyDriver ${TAG}"
+          fi
+          gh release upload "$TAG" "$ASSET" --clobber

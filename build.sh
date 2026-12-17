@@ -7,13 +7,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp Info.plist "$APP/Contents/Info.plist"
 
 echo "[1/4] Compiling SkyDriver.app (ARM64 -O3 200Hz RT + behind-mirror + Mode 1 / Mode 2)..."
-/usr/bin/clang -fno-objc-arc -fblocks -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
+/usr/bin/clang -arch arm64 -fno-objc-arc -fblocks -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
   -Wall -Wextra -Wno-unused-function -Wno-deprecated-declarations \
   -framework Cocoa -framework QuartzCore -framework ApplicationServices -framework CoreGraphics -framework IOKit \
   -o "$APP/Contents/MacOS/SkyDriver" SkyDriver.m sd_e2e_test.m
 
 echo "[2/4] Compiling SkyDriverHIDBridge (ARM64 -O3 Mode 2 Karabiner v9 root bridge)..."
-/usr/bin/clang -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
+/usr/bin/clang -arch arm64 -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
   -Wall -Wextra \
   -o SkyDriverHIDBridge SkyDriverHIDBridge.c
 cp SkyDriverHIDBridge "$APP/Contents/MacOS/SkyDriverHIDBridge"
