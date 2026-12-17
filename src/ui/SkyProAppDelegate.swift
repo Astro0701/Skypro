@@ -207,15 +207,15 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
     // MARK: - Menu Bar Icon (Larger Crisp Hollow Outline Idle / Solid Black Filled Active)
 
     private func drawPilotPlaneIcon(solidFilled: Bool) -> NSImage {
-        let img = NSImage(size: NSSize(width: 26, height: 20), flipped: false) { dstRect in
+        let img = NSImage(size: NSSize(width: 22, height: 17), flipped: false) { dstRect in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
-            let rect = dstRect.insetBy(dx: 0.5, dy: 0.5)
+            let rect = dstRect.insetBy(dx: 0.6, dy: 0.6)
             let w = rect.width
             let h = rect.height
             let ox = rect.origin.x
             let oy = rect.origin.y
 
-            // Remap original vector bounds ([0.08..0.91] x [0.14..0.77]) to fill the menu bar canvas boldly
+            // Remap original vector bounds cleanly to match native macOS menu bar icon optical weight
             func pt(_ nx: CGFloat, _ ny: CGFloat) -> CGPoint {
                 let ux = (nx - 0.07) / 0.86
                 let uy = (ny - 0.13) / 0.66
@@ -230,8 +230,8 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
             ctx.setFillColor(NSColor.black.cgColor)
             ctx.setStrokeColor(NSColor.black.cgColor)
 
-            let lw: CGFloat   = 1.45
-            let thin: CGFloat = 1.25
+            let lw: CGFloat   = 1.30
+            let thin: CGFloat = 1.12
 
             if solidFilled {
                 // 1) Solid filled fuselage
@@ -258,7 +258,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
                 // 3) Solid filled pilot head
                 ctx.beginPath()
-                ctx.addArc(center: pt(0.49, 0.675), radius: 2.35, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+                ctx.addArc(center: pt(0.49, 0.675), radius: 1.95, startAngle: 0, endAngle: .pi * 2, clockwise: false)
                 ctx.fillPath()
             }
 
@@ -292,7 +292,7 @@ final class SkyProAppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate
 
             ctx.setLineWidth(lw * 0.92)
             ctx.beginPath()
-            ctx.addArc(center: pt(0.49, 0.675), radius: 2.15, startAngle: 0, endAngle: .pi * 2, clockwise: false)
+            ctx.addArc(center: pt(0.49, 0.675), radius: 1.80, startAngle: 0, endAngle: .pi * 2, clockwise: false)
             ctx.strokePath()
 
             ctx.beginPath()
