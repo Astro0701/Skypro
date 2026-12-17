@@ -2,15 +2,12 @@
 
 # SkyPro
 
-### Your macOS App Thinks It's Uncapturable & Un-Automatable.<br/>SkyPro Operates Below Both—At the OS Kernel Boundary.
+**Native macOS system-boundary middleware for behind-window capture mirroring & pure Kernel Virtual HID input.**<br/>
+*Zero Process Injection · Zero Dylib Hooks · SIP Enabled · Apple Silicon (`arm64`)*
 
-**Pure Kernel DriverKit Virtual HID · Behind-Window SkyLight Mirroring · Randomized Ephemeral IPC**<br/>
-*Zero Process Injection · Zero Dylib Hooks · Zero SIP Disable · Native Apple Silicon (`arm64`)*
-
-[![Platform](https://img.shields.io/badge/macOS-13%2B%20Apple%20Silicon-000000?logo=apple&logoColor=white)](#requirements)
+[![macOS](https://img.shields.io/badge/macOS-13%20Ventura%20%7C%2014%20Sonoma%20%7C%2015%20Sequoia%2B-000000?logo=apple&logoColor=white)](#supported-macos--requirements)
+[![Arch](https://img.shields.io/badge/Arch-Apple%20Silicon%20(arm64)-2563EB)](#supported-macos--requirements)
 [![Input](https://img.shields.io/badge/Input-Kernel%20DriverKit%20Virtual%20HID-0D9488)](#architecture)
-[![SIP](https://img.shields.io/badge/SIP-No%20Disable%20Required-2563EB)](#requirements)
-[![IPC](https://img.shields.io/badge/IPC-Per--Launch%20Randomized%20Sockets-EA580C)](#ephemeral-randomized-ipc--zero-tmp-footprint)
 [![License](https://img.shields.io/badge/License-MIT-4F46E5)](LICENSE)
 
 **English** | [简体中文](README.zh-CN.md)
@@ -19,198 +16,74 @@
 
 ---
 
-> **TL;DR for Developers & AI Agents:** **SkyPro** is a native, open-source macOS (`arm64`) system-boundary utility built in Objective-C and C. It solves two of the hardest macOS automation and accessibility problems **without ever injecting code into target processes or disabling System Integrity Protection (SIP)**:
-> 1. **Makes `NSWindowSharingNone` (`sharingType = none`) capture-protected windows readable** by `ScreenCaptureKit` / `screencapture` via a hardware-composited behind-window `SkyLight` mirror.
-> 2. **Replaces synthetic `CGEvent` input with genuine Kernel `IOHID` hardware events** via an Apple-notarized **DriverKit Virtual HID** device—leaving user-space `CGEvent` spoofing behind completely.
-
----
-
 ## Architecture
 
 ![SkyPro Architecture — Behind-Window Mirroring & Kernel Virtual HID](docs/assets/architecture-exploded.webp)
 
-Two independent OS-boundary pipelines—zero process injection, zero dylib hooks, SIP stays enabled:
-
-- **Window Mirroring (Left)** — Captures `sharingType = none` windows directly via `SkyLight` on an Apple Silicon E-Core thread and renders a click-through `readOnly` mirror directly underneath (`NSWindowBelow`), hiding instantly on window drags and throttling in the background.
-- **Kernel Virtual HID (Right)** — Drops synthetic `CGEvent` input (including `MouseMoved`) early in a 3-layer P-Core RT EventTap and re-emits genuine USB HID reports from `IOHID / DriverKit` (`Karabiner-DriverKit-VirtualHIDDevice v9.0.0`), passing target apps' `f41 / f87 / f42 / f45` checks natively with a <100 ns physical-hardware fast path.
+- **Window Mirroring (Left)** — Scans `sharingType = none` windows on an E-Core thread, captures pixels via `SkyLight`, and renders a click-through `readOnly` mirror directly underneath (`NSWindowBelow`). Hides instantly during drags; throttles in the background.
+- **Kernel Virtual HID (Right)** — Drops synthetic `CGEvent` input (including `MouseMoved`) in a 3-layer P-Core RT EventTap and re-emits genuine USB HID reports from `IOHID / DriverKit` (`Karabiner-DriverKit-VirtualHIDDevice v9.0.0`). Physical hardware events pass through in `<100 ns`.
 
 ---
 
-## SkyPro vs. Traditional Approaches
+## Key Features
 
-| Capability | Dylib Injection / Hooking | User-Space `CGEvent` Spoofing | **SkyPro (System-Boundary Kernel HID)** |
-|---|---|---|---|
-| **Modifies target app / memory?** | Yes (fragile, breaks codesign) | No | **No (100% external & non-invasive)** |
-| **Requires disabling SIP?** | Often Yes | No | **No (Apple-notarized DriverKit)** |
-| **Input originates from kernel `IOHID`?** | No | No (leaves event-layer traces) | **Yes (real virtual USB HID device)** |
-| **Captures `sharingType = none` windows?** | Requires per-app hooks | No | **Yes (global behind-window mirror)** |
-| **Physical mouse overhead** | Varies | Tap overhead if unoptimized | **<100 ns hardware fast-path** |
-| **Static `/tmp` socket fingerprints?** | Often Yes | Often Yes | **Zero (per-launch randomized IPC)** |
-| **Clean one-click uninstall?** | Manual cleanup | N/A | **Built-in one-click GUI & CLI uninstaller** |
-
----
-
-## Strict 3-Prerequisite Gate (No Silent Degrades)
-
-SkyPro refuses to run in a weakened or half-configured state. On launch, it immediately requests permissions and enforces **all 3 prerequisites** before unlocking protection:
-
-1. **Screen Recording** — for `SkyLight` behind-window mirroring.
-2. **Accessibility** — for P-Core Mach real-time `CGEventTap` interception.
-3. **Kernel Virtual HID Driver** — Karabiner DriverKit v9.0.0 installed, approved in System Settings, and reporting both virtual keyboard & pointing devices ready.
-
-If any prerequisite is missing or revoked later, SkyPro immediately clears all mirrors, disables taps, and locks back to the setup screen—**never silently falling back to user-space field rewriting**.
+- **Pure Kernel HID Only** — User-space `CGEvent` spoofing (Mode 1) and CH9329 are permanently removed.
+- **Strict 3-Gate Lock** — Actively requests **Screen Recording**, **Accessibility**, and **Kernel Virtual HID** on launch; stays locked until all three pass.
+- **Full UUID Path Isolation** — Every path outside `/Applications/SkyPro.app` is UUID-randomized:
+  - Control socket: `$TMPDIR/<uuid>.sock` (`0600`, per-launch, `defaults read com.skypro.app SDControlSocketPath`)
+  - Bridge socket: `/tmp/.<uuidv4>.sock` (`0600`, per-start)
+  - App logs: `~/Library/Logs/<uuid>/<uuid>.log` (`0700` / `0600`)
+  - System support, LaunchDaemons & daemon logs: randomized UUIDs at install time
+- **One-Click Install & Complete Uninstall** — Built-in GUI and CLI (`scripts/install_vhid.sh` / `scripts/uninstall_vhid.sh`) cleanly deactivate the DriverKit extension and remove all UUID daemons, files, and receipts.
+- **Triple Anti-Stick Safety** — Physical click or `Esc` resets virtual HID immediately; idle watchdog auto-releases stuck buttons (1.5s) & keys (3.0s); clean reset on exit.
 
 ---
 
-## Zero Static Footprints: Full UUID Path Isolation
+## Supported macOS & Requirements
 
-Aside from `/Applications/SkyPro.app` itself, **every single runtime and installed path is UUID-randomized** (like macOS native container UUIDs) so third-party scanners cannot scrape fixed paths or steal logs:
-
-- **Control Socket (Per-Launch UUID)**: Generated freshly on every launch inside your private user `$TMPDIR` (`<uuid>.sock`, mode `0600`), automatically deleted on exit. Discoverable locally via:
-  ```bash
-  SOCK="$(defaults read com.skypro.app SDControlSocketPath)"
-  echo '{"cmd":"status"}' | nc -U "$SOCK"
-  ```
-- **App Logs (Install-Time UUID)**: Stored at `~/Library/Logs/<uuid>/<uuid>.log` (dir `0700`, file `0600`).
-- **System Support, Bridge Binary, LaunchDaemons & Logs (Install-Time UUIDs)**: `scripts/install_vhid.sh` generates fresh UUIDs at install time for `/Library/Application Support/<uuid>/<uuid>`, `/Library/Logs/<uuid>/<uuid>.log` (`0700`), and `/Library/LaunchDaemons/com.local.<uuid>.plist`.
-- **Kernel Bridge Socket (Per-Start UUID)**: `SkyProHIDBridge` binds `/tmp/.<uuidv4>.sock` on every daemon start and deletes it cleanly on exit. Zero `/tmp/skypro*` files anywhere.
-
-See [docs/CONTROL_API.md](docs/CONTROL_API.md) for all JSON-line RPC commands.
+| Item | Requirement |
+|---|---|
+| **macOS** | **macOS 13 Ventura, macOS 14 Sonoma, macOS 15 Sequoia+** |
+| **Architecture** | **Apple Silicon (`arm64`)** — M1 / M2 / M3 / M4 |
+| **SIP** | **Stays Enabled** (no SIP disable required) |
+| **Permissions** | Screen Recording + Accessibility |
+| **Kernel Driver** | [Karabiner-DriverKit-VirtualHIDDevice](https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice) v9.0.0 (built-in one-click install & uninstall) |
 
 ---
 
-## Requirements
+## Quick Start
 
-- **Mac**: Apple Silicon (`arm64`), **macOS 13.0 Ventura or later**
-- **Permissions**: **Screen Recording** + **Accessibility** (prompted automatically on first launch)
-- **Kernel Driver**: [Karabiner-DriverKit-VirtualHIDDevice](https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice) v9.0.0 — **one-click install & one-click uninstall built directly into SkyPro** (no SIP disable required)
+1. Download **`SkyPro-v0.0.1-macOS-arm64.zip`** from [Releases](https://github.com/tu95/skydriver/releases), unzip, and drag **`SkyPro.app`** to `/Applications`.
+2. Launch `SkyPro.app`, grant **Screen Recording** & **Accessibility**, and click **One-Click Install** for the Kernel Virtual HID driver.
+3. Approve the driver in **System Settings → General → Login Items & Extensions → Driver Extensions**.
 
----
-
-## Build, Install & Complete Uninstall
-
-### Build from Source
+If Gatekeeper warns on an ad-hoc build:
 
 ```bash
-./build.sh
-# or
-make
+xattr -cr /Applications/SkyPro.app
 ```
 
-Produces `SkyPro.app` (bundling `SkyProHIDBridge`, one-click installer/uninstaller scripts, LaunchDaemon plists, and docs) and standalone `SkyProHIDBridge`. Ad-hoc signed (`-`) by default; sign with your Apple Developer certificate via:
+### Complete Uninstall
+
+Click **Uninstall Kernel Virtual HID Driver…** in the menu bar, or run:
 
 ```bash
-CODESIGN_ID="Developer ID Application: Your Name (TEAMID)" ./build.sh
+sudo /Applications/SkyPro.app/Contents/Resources/uninstall_vhid.sh
 ```
 
-### Quick Start
+---
 
-1. Launch `SkyPro.app` — it will automatically prompt for **Screen Recording** and **Accessibility**.
-2. Click **One-Click Install** inside the setup gate (or run `sudo ./scripts/install_vhid.sh`).
-3. Approve **Karabiner-DriverKit-VirtualHIDDevice** in **System Settings → General → Login Items & Extensions → Driver Extensions**.
-4. Once all 3 green checkmarks appear, SkyPro automatically unlocks!
-
-### Complete One-Click Uninstall
-
-Want to completely remove the kernel driver and background daemons with zero leftovers? Click **Uninstall Kernel Virtual HID Driver…** in the menu bar or `···` menu—or run:
+## Build & Test
 
 ```bash
-sudo ./scripts/uninstall_vhid.sh
-```
-
-This deactivates the DriverKit system extension cleanly, unloads and removes all UUID & legacy LaunchDaemons, deletes all UUID support/log directories and Karabiner DriverKit files, and forgets the package receipt.
-
----
-
-## Testing
-
-### Unit, Bridge Loopback & Randomized Socket Tests
-Verifies macOS `CGKeyCode` → USB HID Usage Page `0x07` mapping, live `SkyProHIDBridge` ↔ Mock Karabiner v9 protocol framing (pointing, keyboard, reset, invalid magic, half-close handling), and per-launch randomized bridge socket generation & teardown:
-
-```bash
-make test
-```
-
-### 32-Case End-to-End Kernel HID Suite
-Tests all 4 `CGEvent` injection paths (`HID`, `Session`, `AnnotatedSession`, `PostToPid`), all 4 `CGEventSourceStateID` modes, clicks/double-click/right/middle/drag/scroll, modifiers, shortcuts, Unicode/Chinese/Emoji, `NX_SYSDEFINED`, anti-stick watchdogs, and Session `f42` tunneling:
-
-```bash
-# Start companion test target (https://github.com/tu95/skydriver-test-demo) first
-make e2e
+./build.sh        # Build SkyPro.app & SkyProHIDBridge (ad-hoc signed; set CODESIGN_ID to use Developer ID)
+make test         # Keymap, Karabiner v9 loopback & randomized socket tests
+make e2e          # 32-case live E2E suite (requires https://github.com/tu95/skydriver-test-demo)
 ```
 
 ---
 
-## Project Structure
+## Docs & License
 
-```text
-.
-├── build.sh                         # One-command build, bundle & codesign script
-├── Makefile                         # Targets: build / test / e2e / clean
-├── src/
-│   ├── common/
-│   │   ├── sd_vhid_proto.h          # Karabiner v9 & SkyProHIDBridge binary wire ABI
-│   │   └── sd_hid_keymap.h          # macOS CGKeyCode -> USB HID Usage Page 0x07
-│   ├── app/
-│   │   ├── main.m                   # Entry point, signal handlers & --e2e-test dispatch
-│   │   ├── sd_state.[hm]            # Atomic state, ~/Library/Logs logger, prefs & RT policy
-│   │   ├── sd_skylight.[hm]         # Thread-safe SkyLight private API wrapper
-│   │   ├── sd_mirror.[hm]           # Behind-window mirror manager & E-Core capture loop
-│   │   ├── sd_vhid_client.[hm]      # Dynamic randomized-endpoint bridge client & IOKit lookup
-│   │   ├── sd_hid_relay.[hm]        # Async HID relay worker, drag convergence & watchdog
-│   │   ├── sd_event_tap.[hm]        # P-Core Mach RT CGEventTap (Kernel Virtual HID only)
-│   │   ├── sd_control_socket.[hm]   # Per-launch randomized JSON-line control socket
-│   │   ├── sd_ui_views.[hm]         # Native macOS adaptive light/dark UI components
-│   │   └── sd_app_delegate.[hm]     # 3-gate onboarding, controls, one-click install/uninstall
-│   └── bridge/
-│       └── SkyProHIDBridge.c        # Root LaunchDaemon with per-launch randomized socket
-├── resources/
-│   ├── Info.plist                   # com.skypro.app bundle metadata
-│   └── AppIcon.icns                 # Pilot-plane vector icon
-├── scripts/
-│   ├── install_vhid.sh              # One-click UUID-isolated Karabiner DriverKit + bridge installer
-│   ├── uninstall_vhid.sh            # Complete one-click DriverKit + UUID daemon uninstaller
-│   └── generate_icons.swift         # Vector icon generator
-├── tests/
-│   ├── test_hid_protocols.c         # Keymap, bridge loopback & randomized socket tests
-│   ├── sd_e2e_test.m                # External-process E2E harness (--e2e-test)
-│   └── run_e2e_suite.py             # Automated 32-case Kernel VHID E2E runner
-└── docs/
-    ├── KERNEL_VHID.md               # Kernel Virtual HID deep dive
-    ├── CONTROL_API.md               # Randomized control socket JSON RPC reference
-    ├── PRODUCT_HUNT_LAUNCH.md       # Launch copy & media kit
-    └── assets/                      # Bilingual two-column exploded diagrams
-```
-
----
-
-## Frequently Asked Questions (FAQ)
-
-**Q: Why did SkyPro remove user-space `CGEvent` rewriting (Mode 1)?**  
-A: User-space field rewriting only alters fields late in the `CGEvent` pipeline, leaving upstream metadata and timing anomalies detectable. By mandating **Kernel DriverKit Virtual HID**, every click, scroll, and keystroke is generated natively by macOS `IOHID`.
-
-**Q: Do I have to disable SIP (System Integrity Protection) on Apple Silicon?**  
-A: **No.** SkyPro uses Apple's modern **DriverKit** user-space kernel-extension framework via the Apple-notarized open-source Karabiner-DriverKit-VirtualHIDDevice v9.0.0. SIP stays 100% enabled.
-
-**Q: Does SkyPro modify, patch, or hook any target application?**  
-A: **Never.** Both window mirroring (SkyLight behind-window compositor layer) and input routing (Kernel Virtual HID) run strictly at OS boundaries with zero process injection.
-
-**Q: How does SkyPro prevent stuck mouse buttons or keys?**  
-A: Three layers of protection: (1) any real physical click or physical `Esc` press immediately resets virtual HID state; (2) an idle watchdog auto-releases stuck mouse buttons after 1.5s and stuck keys after 3.0s; (3) `SIGTERM`/`SIGINT` handlers synchronously issue a hardware reset before exiting.
-
-**Q: Can I completely remove the kernel driver later?**  
-A: **Yes.** Use the built-in **One-Click Uninstall** menu option or run `sudo ./scripts/uninstall_vhid.sh` to deactivate the DriverKit extension and wipe all LaunchDaemons, binaries, and logs cleanly.
-
----
-
-## Privacy, Security & Limitations
-
-- **100% local execution** — Zero telemetry, analytics, or outbound servers (the optional installer downloads the official notarized Karabiner `.pkg` from GitHub only if not already cached locally).
-- **Apple Silicon only (`arm64`)** — Relies on macOS `SkyLight` window-server symbols; major future macOS releases may require symbol updates.
-- **GPU/CPU scaling** — Behind-window mirroring captures protected windows per-window; very large high-refresh protected windows scale GPU compositing work proportionally.
-
----
-
-## License
-
-[MIT](LICENSE)
+- [Kernel Virtual HID Guide](docs/KERNEL_VHID.md) · [Control Socket RPC](docs/CONTROL_API.md)
+- 100% local execution, zero telemetry. Licensed under [MIT](LICENSE).
