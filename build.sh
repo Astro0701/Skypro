@@ -93,30 +93,17 @@ if [[ -n "$PKG_SRC" && -f "$PKG_SRC" ]]; then
 fi
 
 echo "[5/5] Signing..."
-# If CODESIGN_ID is unset, auto-select a persistent local Developer ID / Apple Development identity
-# so macOS TCC permissions survive rebuilds cleanly. Pass CODESIGN_ID="-" to force ad-hoc (e.g. CI).
-if [[ -z "${CODESIGN_ID+x}" ]]; then
-  AUTO_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Developer ID Application:/ {print $2; exit}')"
-  if [[ -z "$AUTO_ID" ]]; then
-    AUTO_ID="$(security find-identity -v -p codesigning 2>/dev/null | awk -F'"' '/Apple Development:/ {print $2; exit}')"
-  fi
-  CODESIGN_ID="${AUTO_ID:-}"
-fi
-
+# Open-source builds default to anonymous ad-hoc signing (-) so ZERO personal
+# certificate/name/TeamID metadata is embedded. Pass CODESIGN_ID="..." explicitly to sign with Developer ID.
+CODESIGN_ID="${CODESIGN_ID:-}"
 if [[ -n "$CODESIGN_ID" && "$CODESIGN_ID" != "-" ]] && security find-identity -v -p codesigning 2>/dev/null | grep -qF "$CODESIGN_ID"; then
-  echo "Signing with persistent identity: $CODESIGN_ID"
-  if [[ "$CODESIGN_ID" == Developer\ ID\ Application:* ]]; then
-    codesign -f -s "$CODESIGN_ID" --options runtime SkyProHIDBridge
-    codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyProHIDBridge"
-    codesign -f -s "$CODESIGN_ID" --options runtime "$APP"
-  else
-    codesign -f -s "$CODESIGN_ID" SkyProHIDBridge
-    codesign -f -s "$CODESIGN_ID" "$APP/Contents/MacOS/SkyProHIDBridge"
-    codesign -f -s "$CODESIGN_ID" "$APP"
-  fi
+  echo "Signing with explicit identity: $CODESIGN_ID"
+  codesign -f -s "$CODESIGN_ID" --options runtime SkyProHIDBridge
+  codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyProHIDBridge"
+  codesign -f -s "$CODESIGN_ID" --options runtime "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
 else
-  echo "Using ad-hoc codesign (-)"
+  echo "Using anonymous ad-hoc codesign (-)"
   codesign -f -s - SkyProHIDBridge
   codesign -f -s - "$APP/Contents/MacOS/SkyProHIDBridge"
   codesign -f -s - "$APP"

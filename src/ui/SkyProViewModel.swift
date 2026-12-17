@@ -31,6 +31,9 @@ final class SkyProViewModel: ObservableObject {
 
     private var pollTimer: Timer?
     private var toastClearTask: Task<Void, Never>?
+    private var pollTickCount = 0
+    private var tccProbeInFlight = false
+    private var autoRestartTriggered = false
     private let actionQueue = DispatchQueue(label: "com.skypro.ui.actions")
 
     func start() {
@@ -73,6 +76,46 @@ final class SkyProViewModel: ObservableObject {
         vhidRelayCount         = snap.vhidRelayCount
 
         onSnapshotUpdated?(self)
+
+        // macOS caches CGPreflightScreenCaptureAccess()==false for the lifetime of a running process.
+        // Periodically check via a fresh child `--check-tcc`; if granted, auto-relaunch so it activates immediately!
+        pollTickCount += 1
+        if !screenRecordingReady && !autoRestartTriggered && !tccProbeInFlight && (pollTickCount % 3 == 0) {
+            probeFreshScreenRecordingGrant()
+        }
+    }
+
+    private func probeFreshScreenRecordingGrant() {
+        guard let execPath = Bundle.main.executablePath else { return }
+        tccProbeInFlight = true
+        actionQueue.async { [weak self] in
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: execPath)
+            p.arguments = ["--check-tcc"]
+            let pipe = Pipe()
+            p.standardOutput = pipe
+            p.standardError = FileHandle.nullDevice
+            var freshSR = false
+            do {
+                try p.run()
+                p.waitUntilExit()
+                let data = pipe.fileHandleForReading.readDataToEndOfFile()
+                if let out = String(data: data, encoding: .utf8), out.contains("sr=1") {
+                    freshSR = true
+                }
+            } catch {}
+
+            Task { @MainActor [weak self] in
+                guard let self = self else { return }
+                self.tccProbeInFlight = false
+                if freshSR && !self.screenRecordingReady && !self.autoRestartTriggered {
+                    self.autoRestartTriggered = true
+                    self.showToast("检测到屏幕录制已授权，正在自动重启生效…", duration: 2.0)
+                    try? await Task.sleep(nanoseconds: 350_000_000)
+                    self.restartApp()
+                }
+            }
+        }
     }
 
     func showToast(_ message: String, duration: TimeInterval = 4.0) {

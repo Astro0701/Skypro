@@ -2,8 +2,16 @@ import AppKit
 import Darwin
 import Foundation
 
-// Handle standalone E2E runner mode (--e2e-test <targetPid> [outPath]) directly via C engine
+// Lightweight fresh-process TCC preflight helper (avoids macOS Screen Recording per-process false cache)
 let args = CommandLine.arguments
+if args.count >= 2 && args[1] == "--check-tcc" {
+    let sr = CGPreflightScreenCaptureAccess() ? 1 : 0
+    let ax = AXIsProcessTrusted() ? 1 : 0
+    print("sr=\(sr) ax=\(ax)")
+    exit(0)
+}
+
+// Handle standalone E2E runner mode (--e2e-test <targetPid> [outPath]) directly via C engine
 if args.count >= 3 && args[1] == "--e2e-test" {
     let targetPid = pid_t(Int32(args[2]) ?? 0)
     let outPath: String? = (args.count >= 4) ? args[3] : nil
