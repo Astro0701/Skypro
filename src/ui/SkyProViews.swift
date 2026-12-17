@@ -205,15 +205,34 @@ struct SkyProRootView: View {
 
                 Spacer()
 
+                Button(action: { vm.restartApp() }) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.2.circlepath")
+                            .font(.system(size: 10.5, weight: .medium))
+                        Text("重启生效")
+                            .font(.system(size: 11.5, weight: .semibold))
+                    }
+                    .foregroundStyle(SkyTheme.skyBlue)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 5.5)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(SkyTheme.skyBlue.opacity(0.10))
+                            .overlay(Capsule().strokeBorder(SkyTheme.skyBlue.opacity(0.28), lineWidth: 1))
+                    )
+                }
+                .buttonStyle(.plain)
+                .help("勾选屏幕录制后点此重启即可生效")
+
                 Button(action: { vm.refreshNow() }) {
                     HStack(spacing: 4) {
                         Image(systemName: "arrow.clockwise")
                             .font(.system(size: 10.5, weight: .medium))
-                        Text("刷新状态")
+                        Text("刷新")
                             .font(.system(size: 11.5, weight: .medium))
                     }
                     .foregroundStyle(SkyTheme.inkSecondary)
-                    .padding(.horizontal, 10)
+                    .padding(.horizontal, 9)
                     .padding(.vertical, 5.5)
                     .background(
                         Capsule(style: .continuous)

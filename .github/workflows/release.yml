@@ -37,7 +37,7 @@ jobs:
 
       - name: Build
         env:
-          CODESIGN_ID: ""
+          CODESIGN_ID: "-"
         run: ./build.sh
 
       - name: Run protocol & UUID socket tests

@@ -3,7 +3,6 @@ SkyDriver.app/
 .build/
 *.png
 !docs/assets/*.png
-!resources/mascot_drag_up.png
 *.jpg
 *.jpeg
 *.log
