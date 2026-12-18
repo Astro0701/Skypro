@@ -683,6 +683,9 @@ final class SkyProViewModel: ObservableObject {
         }
         let cfg = NSWorkspace.OpenConfiguration()
         cfg.activates = true
+        if let cSock = sdCoreControlSocketPath(), cSock[0] != 0 {
+            cfg.environment = ["SKYPRO_CONTROL_SOCK": String(cString: cSock)]
+        }
         NSWorkspace.shared.openApplication(at: target, configuration: cfg) { [weak self] _, err in
             if let err = err {
                 Task { @MainActor [weak self] in

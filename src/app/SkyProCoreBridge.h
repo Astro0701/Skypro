@@ -44,6 +44,7 @@ void sdCoreProbeVHIDNow(void);
 void sdCoreRequestScreenRecordingPermission(void);
 void sdCoreRequestAccessibilityPermission(void);
 const char *sdCoreLogFilePath(void);
+const char *sdCoreControlSocketPath(void);
 void sdCoreLogMessage(const char *msg);
 int  sdRunE2ETestSuite(pid_t targetPid, const char *logOutPath);
 

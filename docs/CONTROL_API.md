@@ -1,6 +1,6 @@
-# Skypro Local Control API (Randomized Per-Launch Socket)
+# Skypro Local Control API (UUID-Isolated Socket)
 
-To avoid leaving any static, fingerprintable socket paths in `/tmp`, **Skypro generates a cryptographically random UUID Unix domain socket path on every launch** inside the current user's private macOS temporary directory (`$TMPDIR/<uuid>.sock`, mode `0600`) and deletes it on exit.
+To avoid leaving any static, fingerprintable socket paths in `/tmp`, **Skypro generates a cryptographically random UUID Unix domain socket path on first launch** inside the current user's private macOS temporary directory (`$TMPDIR/<uuid>.sock`, mode `0600`) and cleans it up on exit.
 
 ---
 
@@ -12,7 +12,7 @@ Skypro records its live control socket path in user-scoped `NSUserDefaults` (`co
 SOCK="$(defaults read com.skypro.app SDControlSocketPath)"
 ```
 
-You can also click **Copy Active Control Socket Path** in the `···` menu, or override the path explicitly at launch via `SKYPRO_CONTROL_SOCK=/path/to/sock`.
+You can also override the path explicitly at launch via `SKYPRO_CONTROL_SOCK=/path/to/sock`.
 
 All requests and responses are single-line JSON objects delimited by `\n`.
 
@@ -27,7 +27,8 @@ All requests and responses are single-line JSON objects delimited by `\n`.
 | `mirror` | `enabled`: `true` \| `false` *(optional)* | Enable or disable behind-window mirroring (refused if `prerequisitesReady != 1`). |
 | `vhid_status` | — | Actively probe `SkyproHIDBridge` and return the updated `status` payload. |
 | `inspect_windows` | — | List up to 30 visible standard/panel windows with `CGWindow` and `SkyLight` sharing states and protection status. |
-| `screenshot` | `path` *(optional, defaults to random file in `$TMPDIR`)*, `wid`: uint32 *(optional)* | Capture full screen or a specific window ID via `screencapture -x`. |
+| `screenshot` | `path` *(optional, defaults to random file in `$TMPDIR`)*, `wid`: uint32 *(optional)*, `rect`: `"x,y,w,h"` *(optional)* | Capture full screen, a specific window ID, or a screen rectangle via `screencapture -x`. |
+| `synth_click` | `x`: number, `y`: number | Post a synthetic `CGEventPost(kCGHIDEventTap)` left click at `(x, y)` for built-in test panel before/after comparison. |
 
 ---
 

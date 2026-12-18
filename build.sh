@@ -3,15 +3,15 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="Skypro.app"
-TESTER_APP="SkyproTester.app"
+HELPER_TESTER="$APP/Contents/Helpers/SkyproTester.app"
 OBJ_DIR=".build/obj"
 MOD_DIR=".build/modcache"
-rm -rf "$APP" "$TESTER_APP" SkyPro.app SkyproHIDBridge SkyProHIDBridge
+rm -rf "$APP" SkyproTester.app SkyPro.app SkyproHIDBridge SkyProHIDBridge
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" \
-         "$TESTER_APP/Contents/MacOS" "$TESTER_APP/Contents/Resources" \
+         "$HELPER_TESTER/Contents/MacOS" "$HELPER_TESTER/Contents/Resources" \
          "$OBJ_DIR" "$MOD_DIR"
 cp resources/Info.plist "$APP/Contents/Info.plist"
-cp tester/resources/Info.plist "$TESTER_APP/Contents/Info.plist"
+cp tester/resources/Info.plist "$HELPER_TESTER/Contents/Info.plist"
 
 echo "[1/6] Compiling Objective-C/C real-time core engine (ARM64 -O3)..."
 CORE_SRCS=(
@@ -65,7 +65,7 @@ echo "[3/6] Compiling SkyproHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
 cp SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
 chmod +x SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
 
-echo "[4/6] Compiling standalone SkyproTester.app (HID & anti-screenshot test tool)..."
+echo "[4/6] Compiling embedded SkyproTester.app (built-in HID & anti-screenshot test panel)..."
 swiftc -O -whole-module-optimization -swift-version 5 -warnings-as-errors \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MOD_DIR" \
@@ -77,10 +77,10 @@ swiftc -O -whole-module-optimization -swift-version 5 -warnings-as-errors \
   tester/src/ClickTargetView.swift \
   tester/src/MainWindowController.swift \
   tester/src/main.swift \
-  -o "$TESTER_APP/Contents/MacOS/SkyproTester"
-chmod +x "$TESTER_APP/Contents/MacOS/SkyproTester"
+  -o "$HELPER_TESTER/Contents/MacOS/SkyproTester"
+chmod +x "$HELPER_TESTER/Contents/MacOS/SkyproTester"
 
-echo "[5/6] Bundling resources, offline Karabiner VirtualHIDDevice pkg & embedded SkyproTester..."
+echo "[5/6] Bundling resources & offline Karabiner VirtualHIDDevice pkg..."
 if [[ -f "scripts/generate_icons.swift" ]]; then
   if [[ ! -f "resources/AppIcon.icns" || "${REGEN_ICON:-0}" == "1" ]]; then
     swift scripts/generate_icons.swift resources
@@ -90,7 +90,7 @@ if [[ -f "scripts/generate_icons.swift" ]]; then
 fi
 if [[ -f "resources/AppIcon.icns" ]]; then
   cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-  cp resources/AppIcon.icns "$TESTER_APP/Contents/Resources/AppIcon.icns"
+  cp resources/AppIcon.icns "$HELPER_TESTER/Contents/Resources/AppIcon.icns"
 fi
 cp scripts/install_vhid.sh "$APP/Contents/Resources/install_vhid.sh"
 cp scripts/uninstall_vhid.sh "$APP/Contents/Resources/uninstall_vhid.sh"
@@ -112,9 +112,6 @@ if [[ -n "$PKG_SRC" && -f "$PKG_SRC" ]]; then
   echo "Bundled offline driver: $APP/Contents/Resources/$PKG_NAME"
 fi
 
-# Embed SkyproTester.app inside Skypro.app/Contents/Helpers/ so one-click "测试 / Test" works out of the box
-cp -R "$TESTER_APP" "$APP/Contents/Helpers/$TESTER_APP"
-
 echo "[6/6] Signing..."
 # Open-source builds default to anonymous ad-hoc signing (-) so ZERO personal
 # certificate/name/TeamID metadata is embedded. Pass CODESIGN_ID="..." explicitly to sign with Developer ID.
@@ -123,18 +120,15 @@ if [[ -n "$CODESIGN_ID" && "$CODESIGN_ID" != "-" ]] && security find-identity -v
   echo "Signing with explicit identity: $CODESIGN_ID"
   codesign -f -s "$CODESIGN_ID" --options runtime SkyproHIDBridge
   codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyproHIDBridge"
-  codesign -f -s "$CODESIGN_ID" --options runtime "$TESTER_APP"
-  codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/Helpers/$TESTER_APP"
+  codesign -f -s "$CODESIGN_ID" --options runtime "$HELPER_TESTER"
   codesign -f -s "$CODESIGN_ID" --options runtime "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
-  codesign --verify --deep --strict --verbose=2 "$TESTER_APP"
 else
   echo "Using anonymous ad-hoc codesign (-)"
   codesign -f -s - SkyproHIDBridge
   codesign -f -s - "$APP/Contents/MacOS/SkyproHIDBridge"
-  codesign -f -s - "$TESTER_APP"
-  codesign -f -s - "$APP/Contents/Helpers/$TESTER_APP"
+  codesign -f -s - "$HELPER_TESTER"
   codesign -f -s - "$APP"
 fi
 
-echo "Built: $(pwd)/$APP, $(pwd)/$TESTER_APP and $(pwd)/SkyproHIDBridge"
+echo "Built: $(pwd)/$APP (with built-in test panel) and $(pwd)/SkyproHIDBridge"

@@ -39,7 +39,7 @@
   - System support, LaunchDaemons & daemon logs: randomized UUIDs at install time
 - **Architecture**: **Swift (SwiftUI) + Objective-C/C Hybrid** — Native macOS SwiftUI frontend with System Settings docked drag-to-grant permission helper, paired with a zero-overhead `-O3` Objective-C/C real-time engine.
 - **Offline Driver Bundled** — Ships with Apple-notarized `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg` pre-bundled inside `Skypro.app/Contents/Resources/` for zero-network one-click install & complete uninstall.
-- **Built-In Standalone Test App (`SkyproTester.app`)** — Launch in one click from Skypro (or run standalone from Releases): defaults to `sharingType = none` anti-screenshot and captures the exact clicking software name/PID + `f41 / f87 / f42 / f45` for live before/after verification.
+- **Built-In Test Panel** — Click **Test** in the Skypro popover to launch the embedded independent test window (single download, zero extra permissions): defaults to `sharingType = none` anti-screenshot and captures the exact clicking software name/PID + `f41 / f87 / f42 / f45` for instant before/after comparison.
 - **Triple Anti-Stick Safety** — Physical click or `Esc` resets virtual HID immediately; idle watchdog auto-releases stuck buttons (1.5s) & keys (3.0s); clean reset on exit.
 
 ---
@@ -58,9 +58,9 @@
 
 ## Quick Start
 
-1. Download **`Skypro-v0.0.3-macOS-arm64.zip`** (and optionally standalone **`SkyproTester-v0.0.3-macOS-arm64.zip`**) from [Releases](https://github.com/tu95/Skypro/releases), unzip, and drag to `/Applications`.
+1. Download **`Skypro-v0.0.3-macOS-arm64.zip`** from [Releases](https://github.com/tu95/Skypro/releases), unzip, and drag to `/Applications`.
 2. Launch `Skypro.app`, grant **Screen Recording** & **Accessibility**, and click **One-Click Install** for the Kernel Virtual HID driver.
-3. Approve the driver in **System Settings → General → Login Items & Extensions → Driver Extensions**.
+3. Approve the driver in **System Settings → General → Login Items & Extensions → Driver Extensions**, then click **Test** in the panel to verify anti-screenshot and kernel HID before/after yourself.
 
 If Gatekeeper warns on an ad-hoc build:
 
@@ -81,9 +81,9 @@ sudo /Applications/Skypro.app/Contents/Resources/uninstall_vhid.sh
 ## Build & Test
 
 ```bash
-./build.sh        # Build Skypro.app, standalone SkyproTester.app & SkyproHIDBridge
+./build.sh        # Build all-in-one Skypro.app (with built-in test panel) & SkyproHIDBridge
 make test         # Keymap, Karabiner v9 loopback, randomized socket & classifier unit tests
-make e2e          # 32-case live E2E suite (launch SkyproTester.app first)
+make e2e          # 32-case live E2E suite (click "Test" in Skypro first)
 ```
 
 ---

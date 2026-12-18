@@ -35,7 +35,7 @@ jobs:
           curl -fL --retry 3 "https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice/raw/main/dist/Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg" -o "$PKG"
           pkgutil --check-signature "$PKG"
 
-      - name: Build Skypro.app & SkyproTester.app
+      - name: Build Skypro.app (with built-in test panel)
         env:
           CODESIGN_ID: "-"
         run: ./build.sh
@@ -67,33 +67,27 @@ jobs:
             VER="dev-${GITHUB_SHA::7}"
           fi
           ASSET_MAIN="Skypro-${VER}-macOS-arm64.zip"
-          ASSET_TESTER="SkyproTester-${VER}-macOS-arm64.zip"
           ditto -c -k --keepParent Skypro.app "$ASSET_MAIN"
-          ditto -c -k --keepParent SkyproTester.app "$ASSET_TESTER"
           codesign -dvvv Skypro.app 2>&1 || true
-          codesign -dvvv SkyproTester.app 2>&1 || true
+          codesign -dvvv Skypro.app/Contents/Helpers/SkyproTester.app 2>&1 || true
           echo "asset_main=$ASSET_MAIN" >> "$GITHUB_OUTPUT"
-          echo "asset_tester=$ASSET_TESTER" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          ls -lh "$ASSET_MAIN" "$ASSET_TESTER"
+          ls -lh "$ASSET_MAIN"
 
-      - name: Upload macOS artifacts
+      - name: Upload macOS artifact
         uses: actions/upload-artifact@v4
         with:
           name: Skypro-macOS-arm64
-          path: |
-            ${{ steps.package.outputs.asset_main }}
-            ${{ steps.package.outputs.asset_tester }}
+          path: ${{ steps.package.outputs.asset_main }}
 
-      - name: Publish release assets (on tag or explicit tag dispatch)
+      - name: Publish release asset (on tag or explicit tag dispatch)
         if: github.ref_type == 'tag' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.package.outputs.ver }}"
           ASSET_MAIN="${{ steps.package.outputs.asset_main }}"
-          ASSET_TESTER="${{ steps.package.outputs.asset_tester }}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Skypro ${TAG}" --notes "Skypro ${TAG} — Apple Silicon macOS build (includes standalone SkyproTester.app)"
+            gh release create "$TAG" --title "Skypro ${TAG}" --notes "Skypro ${TAG} — Apple Silicon macOS build (all-in-one with built-in test panel)"
           fi
-          gh release upload "$TAG" "$ASSET_MAIN" "$ASSET_TESTER" --clobber
+          gh release upload "$TAG" "$ASSET_MAIN" --clobber

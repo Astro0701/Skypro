@@ -1,5 +1,6 @@
 import Cocoa
 import CoreGraphics
+import Darwin
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
     private var window: NSWindow!
@@ -864,6 +865,89 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         return false
     }
 
+    // MARK: - Skypro Control Socket Bridge (Zero Extra TCC Permissions Needed)
+
+    private func resolveSkyproSocketPath() -> String? {
+        let fm = FileManager.default
+        if let env = ProcessInfo.processInfo.environment["SKYPRO_CONTROL_SOCK"],
+           !env.isEmpty, fm.fileExists(atPath: env) {
+            return env
+        }
+        if let saved = UserDefaults(suiteName: "com.skypro.app")?.string(forKey: "SDControlSocketPath"),
+           !saved.isEmpty, fm.fileExists(atPath: saved) {
+            return saved
+        }
+        return nil
+    }
+
+    private func sendSkyproCommand(_ payload: [String: Any]) -> [String: Any]? {
+        guard let sockPath = resolveSkyproSocketPath(),
+              let jsonData = try? JSONSerialization.data(withJSONObject: payload, options: []) else {
+            return nil
+        }
+
+        let fd = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
+        guard fd >= 0 else { return nil }
+        defer { Darwin.close(fd) }
+
+        var tv = timeval(tv_sec: 4, tv_usec: 0)
+        _ = withUnsafePointer(to: &tv) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+        _ = withUnsafePointer(to: &tv) { ptr in
+            Darwin.setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, ptr, socklen_t(MemoryLayout<timeval>.size))
+        }
+
+        var addr = sockaddr_un()
+        addr.sun_family = sa_family_t(AF_UNIX)
+        let utf8 = Array(sockPath.utf8)
+        let maxPath = MemoryLayout.size(ofValue: addr.sun_path) - 1
+        guard utf8.count <= maxPath else { return nil }
+        withUnsafeMutableBytes(of: &addr.sun_path) { raw in
+            for i in 0..<utf8.count {
+                raw[i] = utf8[i]
+            }
+            raw[utf8.count] = 0
+        }
+
+        let addrLen = socklen_t(MemoryLayout<sockaddr_un>.size)
+        let connRc = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { saPtr in
+                Darwin.connect(fd, saPtr, addrLen)
+            }
+        }
+        guard connRc == 0 else { return nil }
+
+        var wire = jsonData
+        wire.append(0x0A) // '\n'
+        let sentOK = wire.withUnsafeBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            var total = 0
+            while total < raw.count {
+                let n = Darwin.write(fd, base.advanced(by: total), raw.count - total)
+                if n <= 0 { return false }
+                total += n
+            }
+            return true
+        }
+        guard sentOK else { return nil }
+
+        var replyData = Data()
+        var buf = [UInt8](repeating: 0, count: 4096)
+        while replyData.count < 65536 {
+            let n = Darwin.read(fd, &buf, buf.count)
+            if n <= 0 { break }
+            replyData.append(buf, count: n)
+            if buf[0..<n].contains(0x0A) { break }
+        }
+        guard !replyData.isEmpty,
+              let obj = try? JSONSerialization.jsonObject(with: replyData, options: []),
+              let dict = obj as? [String: Any] else {
+            return nil
+        }
+        return dict
+    }
+
     // MARK: - Anti-Screenshot Comparison & Synthetic Click Self-Test
 
     @objc private func toggleSharing() {
@@ -887,42 +971,72 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         let cgW = max(1, Int(round(wf.size.width)))
         let cgH = max(1, Int(round(wf.size.height)))
         let rectArg = "\(cgX),\(cgY),\(cgW),\(cgH)"
-
-        let tempURL = FileManager.default.temporaryDirectory
-            .appendingPathComponent("skypro_tester_shot_\(UUID().uuidString).png")
-        let path = tempURL.path
-        try? FileManager.default.removeItem(atPath: path)
+        let sharingDesc = (window.sharingType == .none) ? "none" : "readOnly"
 
         statusLabel.stringValue = "正在实测截取本窗口区域 (\(rectArg))，不关闭防截屏…"
-        appendSystemLog("开始实测截屏对比：保持 sharingType=\(window.sharingType == .none ? "none" : "readOnly")，区域=\(rectArg)")
+        appendSystemLog("开始实测截屏对比：保持 sharingType=\(sharingDesc)，区域=\(rectArg)")
 
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
-        p.arguments = ["-x", "-R", rectArg, path]
-        p.terminationHandler = { [weak self] _ in
-            DispatchQueue.main.async {
-                defer { try? FileManager.default.removeItem(atPath: path) }
-                guard let self = self else { return }
-                self.shooting = false
-                self.shotButton.isEnabled = true
-                if let img = NSImage(contentsOfFile: path), img.size.width > 1 {
-                    self.previewView.image = img
-                    self.previewPlaceholder.isHidden = true
-                    self.statusLabel.stringValue = "截屏完成（点击右侧预览可放大）— 若开着 Skypro 应完整可见，关掉后窗口将隐身"
-                    self.appendSystemLog("实测截屏完成 \(Int(img.size.width))x\(Int(img.size.height))（点击右上角预览图可放大对比）")
-                } else {
-                    self.statusLabel.stringValue = "截屏失败（请检查系统屏幕录制权限）"
-                    self.appendSystemLog("实测截屏失败：screencapture 未生成图像")
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            guard let self = self else { return }
+
+            // 1) Prefer Skypro's control socket so SkyproTester needs ZERO separate Screen Recording permission.
+            var shotPath: String?
+            var viaSkypro = false
+            var mirrorState: Int?
+            if let reply = self.sendSkyproCommand(["cmd": "screenshot", "rect": rectArg]),
+               (reply["ok"] as? Bool) == true,
+               let p = reply["path"] as? String {
+                shotPath = p
+                viaSkypro = true
+                mirrorState = (reply["mirror"] as? NSNumber)?.intValue
+            } else {
+                // 2) Fallback for standalone launch when Skypro is not running.
+                let fallbackPath = FileManager.default.temporaryDirectory
+                    .appendingPathComponent("skypro_tester_shot_\(UUID().uuidString).png").path
+                try? FileManager.default.removeItem(atPath: fallbackPath)
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+                p.arguments = ["-x", "-R", rectArg, fallbackPath]
+                do {
+                    try p.run()
+                    p.waitUntilExit()
+                    if p.terminationStatus == 0 {
+                        shotPath = fallbackPath
+                    }
+                } catch {
+                    try? FileManager.default.removeItem(atPath: fallbackPath)
                 }
             }
-        }
-        do {
-            try p.run()
-        } catch {
-            try? FileManager.default.removeItem(atPath: path)
-            shooting = false
-            shotButton.isEnabled = true
-            statusLabel.stringValue = "启动 screencapture 失败: \(error.localizedDescription)"
+
+            let loadedImage: NSImage?
+            if let sp = shotPath {
+                loadedImage = NSImage(contentsOfFile: sp)
+                try? FileManager.default.removeItem(atPath: sp)
+            } else {
+                loadedImage = nil
+            }
+
+            DispatchQueue.main.async {
+                self.shooting = false
+                self.shotButton.isEnabled = true
+                if let img = loadedImage, img.size.width > 1 {
+                    self.previewView.image = img
+                    self.previewPlaceholder.isHidden = true
+                    let stateHint: String
+                    if let m = mirrorState {
+                        stateHint = (m != 0)
+                            ? "Skypro 保护已开启 → 防截屏窗口应完整可见"
+                            : "Skypro 保护已暂停 → 防截屏窗口应已隐身"
+                    } else {
+                        stateHint = "开着 Skypro 应完整可见，关掉后窗口将隐身"
+                    }
+                    self.statusLabel.stringValue = "截屏完成（点击右侧预览可放大）— \(stateHint)"
+                    self.appendSystemLog("实测截屏完成 \(Int(img.size.width))x\(Int(img.size.height))\(viaSkypro ? "（通过 Skypro 截屏）" : "") — \(stateHint)")
+                } else {
+                    self.statusLabel.stringValue = "截屏失败（请确认 Skypro 已开启并授予屏幕录制权限）"
+                    self.appendSystemLog("实测截屏失败：未生成图像")
+                }
+            }
         }
     }
 
@@ -963,14 +1077,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSTextFieldDelegate {
         statusLabel.stringValue = "180ms 后向点击靶区发送模拟软件点击（对比 Skypro 开关前后判定结果）…"
         appendSystemLog("准备发送模拟软件点击 CGEventPost(.cghidEventTap) → (\(Int(cgPt.x)), \(Int(cgPt.y)))")
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
-            guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: cgPt, mouseButton: .left),
-                  let up   = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,   mouseCursorPosition: cgPt, mouseButton: .left) else {
+        DispatchQueue.global(qos: .userInteractive).asyncAfter(deadline: .now() + 0.18) { [weak self] in
+            guard let self = self else { return }
+            // Prefer Skypro's control socket so SkyproTester needs ZERO separate Accessibility permission.
+            if let reply = self.sendSkyproCommand(["cmd": "synth_click", "x": Double(cgPt.x), "y": Double(cgPt.y)]),
+               (reply["ok"] as? Bool) == true {
+                let mode = (reply["mode"] as? String) ?? "?"
+                DispatchQueue.main.async {
+                    self.appendSystemLog("已触发跨进程模拟软件点击（Skypro 当前模式=\(mode)）")
+                }
                 return
             }
-            down.post(tap: .cghidEventTap)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-                up.post(tap: .cghidEventTap)
+
+            // Fallback for standalone launch when Skypro is not running.
+            DispatchQueue.main.async {
+                guard let down = CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: cgPt, mouseButton: .left),
+                      let up   = CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp,   mouseCursorPosition: cgPt, mouseButton: .left) else {
+                    return
+                }
+                down.post(tap: .cghidEventTap)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+                    up.post(tap: .cghidEventTap)
+                }
             }
         }
     }

@@ -147,6 +147,10 @@ const char *sdCoreLogFilePath(void) {
     return sdLogFilePath();
 }
 
+const char *sdCoreControlSocketPath(void) {
+    return sdControlSocketPath();
+}
+
 void sdCoreLogMessage(const char *msg) {
     if (!msg) return;
     sdLog("%s", msg);

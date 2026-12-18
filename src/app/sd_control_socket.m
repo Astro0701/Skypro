@@ -8,6 +8,7 @@
 #import "sd_vhid_client.h"
 
 #include <errno.h>
+#include <math.h>
 #include <pthread.h>
 #include <stdlib.h>
 #include <string.h>
@@ -84,6 +85,34 @@ int sdTakeScreenshotToPathWid(NSString *path, uint32_t wid) {
     }
     [t release];
     return rc;
+}
+
+static int sdTakeScreenshotToPathRect(NSString *path, NSString *rectArg) {
+    NSTask *t = [[NSTask alloc] init];
+    t.launchPath = @"/usr/sbin/screencapture";
+    t.arguments = @[@"-x", @"-R", rectArg, path];
+    int rc = -1;
+    @try {
+        [t launch];
+        [t waitUntilExit];
+        rc = t.terminationStatus;
+    } @catch (NSException *e) {
+        sdLog("screencapture -R exception: %s", e.reason.UTF8String);
+    }
+    [t release];
+    return rc;
+}
+
+static BOOL sdIsValidRectArg(NSString *rect) {
+    if (![rect isKindOfClass:[NSString class]] || rect.length < 7 || rect.length > 64) return NO;
+    NSArray<NSString *> *parts = [rect componentsSeparatedByString:@","];
+    if (parts.count != 4) return NO;
+    NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:@"0123456789.-"];
+    for (NSString *p in parts) {
+        if (p.length == 0) return NO;
+        if ([p rangeOfCharacterFromSet:[allowed invertedSet]].location != NSNotFound) return NO;
+    }
+    return YES;
 }
 
 int sdTakeScreenshotToPath(NSString *path) {
@@ -242,10 +271,52 @@ static NSDictionary *sdHandleControlCommand(NSDictionary *req) {
         if (!inTmp || [path containsString:@".."]) {
             return @{@"ok": @NO, @"error": @"path must be under /tmp/ or user temp dir"};
         }
-        uint32_t wid = req[@"wid"] ? (uint32_t)[req[@"wid"] unsignedIntValue] : 0;
-        int rc = sdTakeScreenshotToPathWid(std, wid);
+        NSString *rectArg = req[@"rect"];
+        int rc = -1;
+        if ([rectArg isKindOfClass:[NSString class]] && rectArg.length > 0) {
+            if (!sdIsValidRectArg(rectArg)) {
+                return @{@"ok": @NO, @"error": @"invalid rect format (expected x,y,w,h)"};
+            }
+            rc = sdTakeScreenshotToPathRect(std, rectArg);
+        } else {
+            uint32_t wid = req[@"wid"] ? (uint32_t)[req[@"wid"] unsignedIntValue] : 0;
+            rc = sdTakeScreenshotToPathWid(std, wid);
+        }
         if (rc != 0) return @{@"ok": @NO, @"error": [NSString stringWithFormat:@"screencapture rc=%d", rc]};
         return @{@"ok": @YES, @"path": std, @"mirror": @(atomic_load(&gMirrorEnabled)), @"mirrorWindows": @(atomic_load(&gMirrorWindows))};
+    }
+    if ([cmd isEqualToString:@"synth_click"]) {
+        NSNumber *nx = req[@"x"];
+        NSNumber *ny = req[@"y"];
+        if (![nx isKindOfClass:[NSNumber class]] || ![ny isKindOfClass:[NSNumber class]]) {
+            return @{@"ok": @NO, @"error": @"missing numeric x/y"};
+        }
+        double x = [nx doubleValue];
+        double y = [ny doubleValue];
+        if (!isfinite(x) || !isfinite(y)) {
+            return @{@"ok": @NO, @"error": @"non-finite x/y"};
+        }
+        CGPoint pt = CGPointMake(x, y);
+        dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
+            CGEventRef down = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseDown, pt, kCGMouseButtonLeft);
+            if (down) {
+                CGEventPost(kCGHIDEventTap, down);
+                CFRelease(down);
+            }
+            usleep(40000);
+            CGEventRef up = CGEventCreateMouseEvent(NULL, kCGEventLeftMouseUp, pt, kCGMouseButtonLeft);
+            if (up) {
+                CGEventPost(kCGHIDEventTap, up);
+                CFRelease(up);
+            }
+        });
+        int curMode = atomic_load(&gInputMode);
+        return @{
+            @"ok": @YES,
+            @"pid": @(getpid()),
+            @"mode": [NSString stringWithUTF8String:sdInputModeKey(curMode)],
+            @"prerequisitesReady": @(atomic_load(&gPrerequisitesReady)),
+        };
     }
 
     return @{@"ok": @NO, @"error": [NSString stringWithFormat:@"unknown cmd: %@", cmd]};
