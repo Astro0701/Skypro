@@ -3,13 +3,17 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 APP="Skypro.app"
+TESTER_APP="SkyproTester.app"
 OBJ_DIR=".build/obj"
 MOD_DIR=".build/modcache"
-rm -rf "$APP" SkyPro.app SkyproHIDBridge SkyProHIDBridge
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$OBJ_DIR" "$MOD_DIR"
+rm -rf "$APP" "$TESTER_APP" SkyPro.app SkyproHIDBridge SkyProHIDBridge
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Helpers" \
+         "$TESTER_APP/Contents/MacOS" "$TESTER_APP/Contents/Resources" \
+         "$OBJ_DIR" "$MOD_DIR"
 cp resources/Info.plist "$APP/Contents/Info.plist"
+cp tester/resources/Info.plist "$TESTER_APP/Contents/Info.plist"
 
-echo "[1/5] Compiling Objective-C/C real-time core engine (ARM64 -O3)..."
+echo "[1/6] Compiling Objective-C/C real-time core engine (ARM64 -O3)..."
 CORE_SRCS=(
   src/app/SkyProCoreBridge.m
   src/app/sd_state.m
@@ -33,7 +37,7 @@ for src in "${CORE_SRCS[@]}"; do
   CORE_OBJS+=("$obj")
 done
 
-echo "[2/5] Compiling SwiftUI frontend & linking Skypro.app..."
+echo "[2/6] Compiling SwiftUI frontend & linking Skypro.app..."
 swiftc -O -whole-module-optimization -swift-version 5 \
   -target arm64-apple-macos13.0 \
   -module-cache-path "$MOD_DIR" \
@@ -53,7 +57,7 @@ swiftc -O -whole-module-optimization -swift-version 5 \
   "${CORE_OBJS[@]}" \
   -o "$APP/Contents/MacOS/Skypro"
 
-echo "[3/5] Compiling SkyproHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
+echo "[3/6] Compiling SkyproHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
 /usr/bin/clang -arch arm64 -O3 -mcpu=apple-m1 -mmacosx-version-min=13.0 \
   -Wall -Wextra \
   -Isrc/common \
@@ -61,7 +65,22 @@ echo "[3/5] Compiling SkyproHIDBridge (ARM64 -O3 Karabiner v9 root bridge)..."
 cp SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
 chmod +x SkyproHIDBridge "$APP/Contents/MacOS/SkyproHIDBridge"
 
-echo "[4/5] Bundling resources & offline Karabiner VirtualHIDDevice pkg..."
+echo "[4/6] Compiling standalone SkyproTester.app (HID & anti-screenshot test tool)..."
+swiftc -O -whole-module-optimization -swift-version 5 -warnings-as-errors \
+  -target arm64-apple-macos13.0 \
+  -module-cache-path "$MOD_DIR" \
+  -framework Cocoa \
+  -framework CoreGraphics \
+  tester/src/ProcessResolver.swift \
+  tester/src/EventModels.swift \
+  tester/src/EventLogWriter.swift \
+  tester/src/ClickTargetView.swift \
+  tester/src/MainWindowController.swift \
+  tester/src/main.swift \
+  -o "$TESTER_APP/Contents/MacOS/SkyproTester"
+chmod +x "$TESTER_APP/Contents/MacOS/SkyproTester"
+
+echo "[5/6] Bundling resources, offline Karabiner VirtualHIDDevice pkg & embedded SkyproTester..."
 if [[ -f "scripts/generate_icons.swift" ]]; then
   if [[ ! -f "resources/AppIcon.icns" || "${REGEN_ICON:-0}" == "1" ]]; then
     swift scripts/generate_icons.swift resources
@@ -71,6 +90,7 @@ if [[ -f "scripts/generate_icons.swift" ]]; then
 fi
 if [[ -f "resources/AppIcon.icns" ]]; then
   cp resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
+  cp resources/AppIcon.icns "$TESTER_APP/Contents/Resources/AppIcon.icns"
 fi
 cp scripts/install_vhid.sh "$APP/Contents/Resources/install_vhid.sh"
 cp scripts/uninstall_vhid.sh "$APP/Contents/Resources/uninstall_vhid.sh"
@@ -92,7 +112,10 @@ if [[ -n "$PKG_SRC" && -f "$PKG_SRC" ]]; then
   echo "Bundled offline driver: $APP/Contents/Resources/$PKG_NAME"
 fi
 
-echo "[5/5] Signing..."
+# Embed SkyproTester.app inside Skypro.app/Contents/Helpers/ so one-click "测试 / Test" works out of the box
+cp -R "$TESTER_APP" "$APP/Contents/Helpers/$TESTER_APP"
+
+echo "[6/6] Signing..."
 # Open-source builds default to anonymous ad-hoc signing (-) so ZERO personal
 # certificate/name/TeamID metadata is embedded. Pass CODESIGN_ID="..." explicitly to sign with Developer ID.
 CODESIGN_ID="${CODESIGN_ID:-}"
@@ -100,13 +123,18 @@ if [[ -n "$CODESIGN_ID" && "$CODESIGN_ID" != "-" ]] && security find-identity -v
   echo "Signing with explicit identity: $CODESIGN_ID"
   codesign -f -s "$CODESIGN_ID" --options runtime SkyproHIDBridge
   codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/MacOS/SkyproHIDBridge"
+  codesign -f -s "$CODESIGN_ID" --options runtime "$TESTER_APP"
+  codesign -f -s "$CODESIGN_ID" --options runtime "$APP/Contents/Helpers/$TESTER_APP"
   codesign -f -s "$CODESIGN_ID" --options runtime "$APP"
   codesign --verify --deep --strict --verbose=2 "$APP"
+  codesign --verify --deep --strict --verbose=2 "$TESTER_APP"
 else
   echo "Using anonymous ad-hoc codesign (-)"
   codesign -f -s - SkyproHIDBridge
   codesign -f -s - "$APP/Contents/MacOS/SkyproHIDBridge"
+  codesign -f -s - "$TESTER_APP"
+  codesign -f -s - "$APP/Contents/Helpers/$TESTER_APP"
   codesign -f -s - "$APP"
 fi
 
-echo "Built: $(pwd)/$APP and $(pwd)/SkyproHIDBridge"
+echo "Built: $(pwd)/$APP, $(pwd)/$TESTER_APP and $(pwd)/SkyproHIDBridge"

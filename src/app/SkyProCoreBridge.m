@@ -36,7 +36,7 @@ void sdCoreBootstrap(void) {
     BOOL allReady = (sr && ax && vhidReady);
     sdSyncPrerequisitesState(allReady);
 
-    sdLog("Skypro v0.0.2 (SwiftUI + ObjC/C Hybrid · Pure Kernel VHID) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
+    sdLog("Skypro v0.0.3 (SwiftUI + ObjC/C Hybrid · Pure Kernel VHID) launched (pid=%d, screenRec=%d, AX=%d, vhidReady=%d)",
           (int)getpid(), sr, ax, vhidReady);
 
     sdInitSkyLight();
@@ -48,7 +48,7 @@ void sdCoreBootstrap(void) {
 }
 
 void sdCoreShutdown(void) {
-    sdLog("Skypro v0.0.2 terminating");
+    sdLog("Skypro v0.0.3 terminating");
     sdMirrorClearAllOnMain();
     sdVHIDSendReset();
     sdCleanupControlSocket();

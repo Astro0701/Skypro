@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to build and attach the artifact to (optional)'
+        description: 'Release tag to build and attach the artifacts to (optional)'
         required: false
         default: ''
 
@@ -35,16 +35,26 @@ jobs:
           curl -fL --retry 3 "https://github.com/pqrs-org/Karabiner-DriverKit-VirtualHIDDevice/raw/main/dist/Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg" -o "$PKG"
           pkgutil --check-signature "$PKG"
 
-      - name: Build
+      - name: Build Skypro.app & SkyproTester.app
         env:
           CODESIGN_ID: "-"
         run: ./build.sh
 
-      - name: Run protocol & UUID socket tests
+      - name: Run protocol, UUID socket & tester unit tests
         run: |
           /usr/bin/clang -arch arm64 -O2 -Wall -Wextra -Isrc/common -framework CoreGraphics \
             -o test_hid_protocols tests/test_hid_protocols.c
           ./test_hid_protocols ./SkyproHIDBridge
+          swiftc -O -swift-version 5 -warnings-as-errors \
+            -target arm64-apple-macos13.0 \
+            -module-cache-path .build/modcache \
+            -framework Cocoa -framework CoreGraphics \
+            tester/src/ProcessResolver.swift \
+            tester/src/EventModels.swift \
+            tester/src/EventLogWriter.swift \
+            tester/tests/test_classifier.swift \
+            -o test_classifier
+          ./test_classifier
 
       - name: Package
         id: package
@@ -56,27 +66,34 @@ jobs:
           else
             VER="dev-${GITHUB_SHA::7}"
           fi
-          ASSET="Skypro-${VER}-macOS-arm64.zip"
-          ditto -c -k --keepParent Skypro.app "$ASSET"
+          ASSET_MAIN="Skypro-${VER}-macOS-arm64.zip"
+          ASSET_TESTER="SkyproTester-${VER}-macOS-arm64.zip"
+          ditto -c -k --keepParent Skypro.app "$ASSET_MAIN"
+          ditto -c -k --keepParent SkyproTester.app "$ASSET_TESTER"
           codesign -dvvv Skypro.app 2>&1 || true
-          echo "asset=$ASSET" >> "$GITHUB_OUTPUT"
+          codesign -dvvv SkyproTester.app 2>&1 || true
+          echo "asset_main=$ASSET_MAIN" >> "$GITHUB_OUTPUT"
+          echo "asset_tester=$ASSET_TESTER" >> "$GITHUB_OUTPUT"
           echo "ver=$VER" >> "$GITHUB_OUTPUT"
-          ls -lh "$ASSET"
+          ls -lh "$ASSET_MAIN" "$ASSET_TESTER"
 
-      - name: Upload macOS artifact
+      - name: Upload macOS artifacts
         uses: actions/upload-artifact@v4
         with:
           name: Skypro-macOS-arm64
-          path: ${{ steps.package.outputs.asset }}
+          path: |
+            ${{ steps.package.outputs.asset_main }}
+            ${{ steps.package.outputs.asset_tester }}
 
-      - name: Publish release asset (on tag or explicit tag dispatch)
+      - name: Publish release assets (on tag or explicit tag dispatch)
         if: github.ref_type == 'tag' || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.package.outputs.ver }}"
-          ASSET="${{ steps.package.outputs.asset }}"
+          ASSET_MAIN="${{ steps.package.outputs.asset_main }}"
+          ASSET_TESTER="${{ steps.package.outputs.asset_tester }}"
           if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" --title "Skypro ${TAG}" --notes "Skypro ${TAG} — Apple Silicon macOS build"
+            gh release create "$TAG" --title "Skypro ${TAG}" --notes "Skypro ${TAG} — Apple Silicon macOS build (includes standalone SkyproTester.app)"
           fi
-          gh release upload "$TAG" "$ASSET" --clobber
+          gh release upload "$TAG" "$ASSET_MAIN" "$ASSET_TESTER" --clobber

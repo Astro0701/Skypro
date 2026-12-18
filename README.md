@@ -39,6 +39,7 @@
   - 系统支持目录、LaunchDaemon 与守护进程日志：安装期全 UUID 随机化
 - **Swift (SwiftUI) + OC/C 混编架构**：原生 SwiftUI 状态栏极简面板 + 紧贴系统设置边框的「拖拽即授权」引导小窗，底层保持零开销 `-O3` C/OC 实时引擎。
 - **离线内置公证驱动 & 一键卸载**：`Skypro.app/Contents/Resources/` 直接内置 Apple 公证 `Karabiner-DriverKit-VirtualHIDDevice-9.0.0.pkg`，全程免联网一键安装与零残留卸载。
+- **内置独立测试工具（`SkyproTester.app`）**：在 Skypro 面板点击「**测试**」一键启动（也支持单独下载运行），默认开启防截屏（`sharingType = none`），实时捕获点击来源软件名 / PID 与 `f41 / f87 / f42 / f45`，支持实测截屏与模拟点击前后对比。
 - **三重防卡键保护**：物理点击或按 `Esc` 立即复位；按键/鼠标空闲自动释放（1.5s / 3.0s）；退出同步硬件复位。
 
 ---
@@ -57,7 +58,7 @@
 
 ## 快速使用
 
-1. 前往 [Releases](https://github.com/tu95/Skypro/releases) 下载 **`Skypro-v0.0.2-macOS-arm64.zip`**，解压后拖入 `/Applications`。
+1. 前往 [Releases](https://github.com/tu95/Skypro/releases) 下载 **`Skypro-v0.0.3-macOS-arm64.zip`**（可选同时下载独立测试工具 **`SkyproTester-v0.0.3-macOS-arm64.zip`**），解压后拖入 `/Applications`。
 2. 打开 `Skypro.app`，按提示授予**屏幕录制**与**辅助功能**权限，并点击「**一键安装**」内核虚拟 HID 驱动。
 3. 在「**系统设置 → 通用 → 登录项与扩展 → 驱动程序扩展**」中启用驱动扩展即自动解锁。
 
@@ -80,9 +81,9 @@ sudo /Applications/Skypro.app/Contents/Resources/uninstall_vhid.sh
 ## 构建与测试
 
 ```bash
-./build.sh        # 编译 Skypro.app 与 SkyproHIDBridge（可通过 CODESIGN_ID 指定开发者证书）
-make test         # 键位映射、Karabiner v9 回环与随机 Socket 测试
-make e2e          # 32 项实机端到端测试（需先启动 https://github.com/tu95/skydriver-test-demo）
+./build.sh        # 同时编译 Skypro.app、SkyproTester.app 与 SkyproHIDBridge
+make test         # 键位映射、Karabiner v9 回环、随机 Socket 与事件分类器单元测试
+make e2e          # 32 项实机端到端测试（需先启动 SkyproTester.app）
 ```
 
 ---

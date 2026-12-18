@@ -364,6 +364,24 @@ struct SkyProRootView: View {
                 .buttonStyle(.plain)
             }
 
+            Button(action: { vm.openTestLab() }) {
+                HStack(spacing: 3.5) {
+                    Image(systemName: "scope")
+                        .font(.system(size: 10.5, weight: .semibold))
+                    Text(l10n.s("测试", "Test"))
+                        .font(.system(size: 11, weight: .semibold))
+                }
+                .foregroundStyle(SkyTheme.skyBlue)
+                .padding(.horizontal, 8.5)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule(style: .continuous)
+                        .fill(SkyTheme.skyBlue.opacity(0.10))
+                )
+            }
+            .buttonStyle(.plain)
+            .help(l10n.s("打开独立测试窗口（防截屏与 HID 来源对比）", "Open standalone SkyproTester (anti-screenshot & HID source detector)"))
+
             Button(action: { vm.copyRecentLogs() }) {
                 HStack(spacing: 4) {
                     Image(systemName: "doc.on.doc")
@@ -433,6 +451,7 @@ struct SkyProRootView: View {
                 }
 
                 Divider()
+                Button(l10n.s("打开测试面板 (SkyproTester)", "Open Test Lab (SkyproTester)")) { vm.openTestLab() }
                 Button(l10n.s("复制运行日志", "Copy Logs")) { vm.copyRecentLogs() }
                 Button(l10n.s("打开日志文件", "Open Log File")) { vm.openPrivateLog() }
                 Divider()

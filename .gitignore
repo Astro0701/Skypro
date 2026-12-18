@@ -1,4 +1,5 @@
 Skypro.app/
+SkyproTester.app/
 SkyPro.app/
 SkyDriver.app/
 .build/
@@ -12,6 +13,7 @@ SkyproHIDBridge
 SkyProHIDBridge
 SkyDriverHIDBridge
 test_hid_protocols
+test_classifier
 *.pkg
 __pycache__/
 *.pyc

@@ -16,10 +16,10 @@ import subprocess
 import sys
 import time
 
-TARGET_LOG = os.environ.get("SKYPRO_E2E_TARGET_LOG",
-                            os.environ.get("SKYDRIVER_E2E_TARGET_LOG", "/tmp/skydriver_testdemo_events.log"))
-TARGET_APP = os.environ.get("SKYPRO_E2E_TARGET_APP",
-                            os.environ.get("SKYDRIVER_E2E_TARGET_APP", "SkyDriverTestDemo"))
+TARGET_LOG_ENV = os.environ.get("SKYPRO_E2E_TARGET_LOG") or os.environ.get("SKYDRIVER_E2E_TARGET_LOG")
+TARGET_APP_ENV = os.environ.get("SKYPRO_E2E_TARGET_APP") or os.environ.get("SKYDRIVER_E2E_TARGET_APP")
+TARGET_LOG = TARGET_LOG_ENV or "/tmp/skypro_tester_events.log"
+TARGET_APP = TARGET_APP_ENV or "SkyproTester"
 SKYPRO_APP = os.environ.get(
     "SKYPRO_APP",
     "/Applications/Skypro.app" if os.path.exists("/Applications/Skypro.app") else os.path.abspath("Skypro.app"),
@@ -63,13 +63,19 @@ def rpc(sock_path, obj):
 
 
 def find_target_pid():
-    try:
-        out = subprocess.check_output(["pgrep", "-x", TARGET_APP]).decode().strip().splitlines()
-    except subprocess.CalledProcessError:
-        out = []
-    if not out:
-        raise RuntimeError(f"{TARGET_APP} is not running")
-    return int(out[0])
+    global TARGET_APP, TARGET_LOG
+    candidates = [TARGET_APP] if TARGET_APP_ENV else ["SkyproTester", "SkyDriverTestDemo"]
+    for name in candidates:
+        try:
+            out = subprocess.check_output(["pgrep", "-x", name]).decode().strip().splitlines()
+        except subprocess.CalledProcessError:
+            out = []
+        if out:
+            TARGET_APP = name
+            if not TARGET_LOG_ENV:
+                TARGET_LOG = "/tmp/skypro_tester_events.log" if name == "SkyproTester" else "/tmp/skydriver_testdemo_events.log"
+            return int(out[0])
+    raise RuntimeError(f"Neither SkyproTester nor SkyDriverTestDemo is running")
 
 
 def analyze_log(path):

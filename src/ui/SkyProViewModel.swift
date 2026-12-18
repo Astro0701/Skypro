@@ -667,6 +667,32 @@ final class SkyProViewModel: ObservableObject {
         NSWorkspace.shared.open(url)
     }
 
+    func openTestLab() {
+        let fm = FileManager.default
+        let bundleURL = Bundle.main.bundleURL
+        let parentDir = bundleURL.deletingLastPathComponent()
+        let candidates: [URL] = [
+            bundleURL.appendingPathComponent("Contents/Helpers/SkyproTester.app"),
+            URL(fileURLWithPath: "/Applications/SkyproTester.app"),
+            parentDir.appendingPathComponent("SkyproTester.app"),
+            URL(fileURLWithPath: fm.currentDirectoryPath).appendingPathComponent("SkyproTester.app")
+        ]
+        guard let target = candidates.first(where: { fm.fileExists(atPath: $0.path) }) else {
+            showToast(l10n.s("未找到测试工具 SkyproTester.app", "SkyproTester.app not found"))
+            return
+        }
+        let cfg = NSWorkspace.OpenConfiguration()
+        cfg.activates = true
+        NSWorkspace.shared.openApplication(at: target, configuration: cfg) { [weak self] _, err in
+            if let err = err {
+                Task { @MainActor [weak self] in
+                    guard let self = self else { return }
+                    self.showToast(self.l10n.s("启动测试窗口失败: \(err.localizedDescription)", "Failed to open Test Lab"))
+                }
+            }
+        }
+    }
+
     func restartApp() {
         let bundlePath = Bundle.main.bundlePath
         let p = Process()
